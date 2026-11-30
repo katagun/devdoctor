@@ -292,6 +292,16 @@ entries under a versioned heading as described in
 
 ### Fixed
 
+- **The web UI's API only answers its own page, and a cleanup job can no longer
+  be left stuck.** A page on another site, or on another local port, could post
+  to the API through the browser; `/api/*` now refuses any request whose
+  `Origin` or `Sec-Fetch-Site` says it came from elsewhere. Terminating a
+  process requires the name it was listed under, so a bare pid is refused. A
+  job whose page never opens its event stream is cancelled after a minute
+  instead of holding the one job slot for ever, cleanup commands time out after
+  30 minutes, and the wizard ends on the summary with an error when the
+  connection drops instead of showing "executing" indefinitely.
+
 - **A cleanup run that hits trouble still finishes, and says what it did.** A
   command that cannot start (a missing `brew`) or hangs now fails its own entry
   instead of raising out of the run with earlier entries already deleted and no
