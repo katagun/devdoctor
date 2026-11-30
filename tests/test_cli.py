@@ -430,6 +430,36 @@ def test_scan_coverage_lists_what_no_provider_accounts_for(tmp_path, monkeypatch
     }
 
 
+def test_scan_coverage_excludes_codex_indexes_without_hiding_other_files(tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    monkeypatch.setenv("HOME", str(home))
+    paths_yaml = tmp_path / "paths.yaml"
+    paths_yaml.write_text("[]\n")
+    monkeypatch.setenv("DEVDOCTOR_PATHS_YAML", str(paths_yaml))
+    codex = home / ".codex"
+    cache = codex / "cache"
+    cache.mkdir(parents=True)
+    (cache / "download").write_bytes(b"x" * 8192)
+    (codex / "other.sqlite").write_bytes(b"x" * 4096)
+    for name in (
+        "thread_history_1.sqlite",
+        "thread_history_1.sqlite-wal",
+        "logs_2.sqlite",
+        "logs_2.sqlite-shm",
+    ):
+        (codex / name).write_bytes(b"x" * 4096)
+
+    result = CliRunner().invoke(build_cli(FakeShell()), ["scan", "--json", "--coverage"])
+
+    assert result.exit_code == 0, result.output
+    coverage = json.loads(result.output)["coverage"]
+    assert coverage["classified_bytes"] == 4 * 4096
+    assert coverage["unclassified"] == [
+        {"path": str(cache.resolve()), "bytes": 8192, "files_only": False},
+        {"path": str(codex.resolve()), "bytes": 4096, "files_only": True},
+    ]
+
+
 def test_coverage_refuses_a_filtered_scan(tmp_path, monkeypatch):
     shell = _two_caches(tmp_path, monkeypatch)
     result = CliRunner().invoke(build_cli(shell), ["scan", "--coverage", "--provider", "caches"])
