@@ -4,6 +4,7 @@ import glob
 import logging
 import os
 import shlex
+import subprocess
 import sys
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
@@ -20,6 +21,7 @@ from devdoctor.types import (
     DiskUsage,
     Entry,
     Risk,
+    ShellResult,
 )
 
 logger = logging.getLogger(__name__)
@@ -29,6 +31,9 @@ logger = logging.getLogger(__name__)
 # Report is serialized into).
 _DIAGNOSTIC_SAMPLE = 3
 _RM_RECIPE_ARGC = 3
+
+# How long discovery waits for a tool it asks a question of.
+PROBE_TIMEOUT_S = 30.0
 
 
 class Provider(ABC):
@@ -52,6 +57,18 @@ class Provider(ABC):
         # these into Report.diagnostics after calling discover(). A fresh
         # provider instance is built per scan, so this never leaks across scans.
         self.diagnostics: list[str] = []
+
+    def _probe(self, argv: list[str], *, timeout: float = PROBE_TIMEOUT_S) -> ShellResult:
+        """Run a tool to ask it something during discovery, never waiting for ever.
+
+        A tool that hangs (a wedged daemon, a CLI waiting on the network) answers
+        like one that failed, so its provider falls back or says so and the scan,
+        and every identical scan waiting on it, moves on.
+        """
+        try:
+            return self._shell.run(argv, check=False, timeout=timeout)
+        except subprocess.TimeoutExpired:
+            return ShellResult(124, "", f"{argv[0]} did not answer within {timeout:.0f}s")
 
     def _note_skipped(self, paths: list[Path]) -> None:
         """Log and record paths the sizer could not read during a walk.
@@ -246,6 +263,13 @@ class PathProvider(Provider):
         out: list[Path] = []
         for raw in self.raw_paths:
             expanded = os.path.expanduser(os.path.expandvars(raw))
+            if not os.path.isabs(expanded):
+                # An unset $VAR stays literal; resolved against the working
+                # directory it would offer whatever happens to sit there.
+                self.diagnostics.append(
+                    f"{self.name}: ignored {raw!r}: not an absolute path once expanded"
+                )
+                continue
             matches = glob.glob(expanded) if any(c in expanded for c in "*?[") else [expanded]
             for m in matches:
                 p = Path(m)
@@ -270,6 +294,17 @@ class PathProvider(Provider):
             quoted = shlex.quote(str(p))
             recipe = [line.format(path=quoted) for line in self.recipe_template]
             actions = _typed_path_actions(recipe, p)
+            if p.is_symlink() and p.is_dir():
+                # The size above is the target's, but `rm -rf link` only unlinks
+                # the link: nothing is freed and the relocation is lost.
+                target = os.path.realpath(p)
+                recipe = []
+                actions = (
+                    AdviceAction(
+                        f"{p} is a symlink to {target}. DevDoctor does not delete through "
+                        f"symlinks; clear {target} yourself to free this space."
+                    ),
+                )
             mtime = sizing.newest_mtime
             entries.append(
                 Entry(

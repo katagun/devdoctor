@@ -298,6 +298,43 @@ entries under a versioned heading as described in
 
 ### Fixed
 
+- **Providers look where the tools actually keep things, and stop when a tool
+  does not answer.** `terraform-workspaces` removes only `providers/` and
+  `modules/`: deleting `.terraform` whole also dropped the selected workspace
+  and backend settings, so the next apply could target `default`.
+  `huggingface-hub` follows `HF_HUB_CACHE` and `HF_HOME`, `ollama` follows
+  `OLLAMA_MODELS`, and LM Studio's current `~/.lmstudio` is found. Every tool a
+  provider asks during a scan (`conda info`, `xcrun simctl`, `ollama list`,
+  `go env` and the rest) now has a 30-second limit, so one hung tool no longer
+  hangs the scan. `large-files` no longer walks Photos and other library
+  packages or app bundles. The desktop app adds Homebrew, `~/.local/bin` and
+  the other usual tool directories to the backend's `PATH`: opened from Finder
+  it had only the system directories and most tool-backed providers found
+  nothing.
+
+- **The web UI's API only answers its own page, and a cleanup job can no longer
+  be left stuck.** A page on another site, or on another local port, could post
+  to the API through the browser; `/api/*` now refuses any request whose
+  `Origin` or `Sec-Fetch-Site` says it came from elsewhere. Terminating a
+  process requires the name it was listed under, so a bare pid is refused. A
+  job whose page never opens its event stream is cancelled after a minute
+  instead of holding the one job slot for ever, cleanup commands time out after
+  30 minutes, and the wizard ends on the summary with an error when the
+  connection drops instead of showing "executing" indefinitely.
+
+- **A cleanup run that hits trouble still finishes, and says what it did.** A
+  command that cannot start (a missing `brew`) or hangs now fails its own entry
+  instead of raising out of the run with earlier entries already deleted and no
+  record; cleanup commands time out after 30 minutes. Ctrl-C records the
+  entries already deleted rather than an empty list. With no terminal, an entry
+  that needs an answer is skipped on its own: reading end-of-input as "quit"
+  dropped every safe entry sorted after it while exiting 0. A path already gone
+  when its turn comes is skipped, not reported as reclaimed. A cache root that
+  is a symlink is advice only, since `rm -rf link` frees nothing and loses the
+  relocation. The plan table shows each entry's commands in full (the first
+  five of a long list) instead of one truncated line. A `paths.yaml` path that
+  is not absolute once expanded is ignored with a note.
+
 - **Four ways a cleanup could delete more than it showed are closed.** With
   `--allow-dangerous`, answering `a` (all in this provider) approved the
   provider's dangerous entries unseen, so a named Docker volume went with an
