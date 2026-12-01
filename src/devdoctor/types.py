@@ -198,6 +198,8 @@ class Entry:
     # Ids of other entries whose cleanup this entry subsumes. Approving a
     # covering entry skips (never prompts nor executes) the covered entries.
     covers: tuple[str, ...] = ()
+    # Scan-time override when the entry measures only selected paths under its display path.
+    coverage_paths: tuple[Path, ...] = field(default=(), repr=False, compare=False)
 
     @property
     def footprint_bytes(self) -> int | None:

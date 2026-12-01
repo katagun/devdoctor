@@ -114,9 +114,13 @@ def detail(
     limit: int = DEFAULT_LIMIT,
 ) -> Coverage:
     """``coverage`` with the largest unclassified directories under ``home`` filled in."""
-    found = unclassified_directories(
-        home, [entry.path for entry in entries if entry.path is not None], depth=depth, limit=limit
-    )
+    classified: list[Path] = []
+    for entry in entries:
+        if entry.coverage_paths:
+            classified.extend(entry.coverage_paths)
+        elif entry.path is not None:
+            classified.append(entry.path)
+    found = unclassified_directories(home, classified, depth=depth, limit=limit)
     return Coverage(
         used_bytes=coverage.used_bytes,
         classified_bytes=coverage.classified_bytes,
