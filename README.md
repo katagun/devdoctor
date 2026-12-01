@@ -169,8 +169,8 @@ cd web && bun run dev
 
 Open http://localhost:5173.
 
-For a production-style run, use the deploy helper (hatchling force-includes the
-built bundle into the package on release):
+For a production-style run, use the deploy helper to build the web bundle
+and install it with DevDoctor.
 
 ```bash
 ./scripts/deploy.sh                       # install web deps + build + reinstall
