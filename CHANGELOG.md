@@ -5,12 +5,11 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-DevDoctor is pre-1.0 and has not been released or published yet. Everything
-built so far is collected under **Unreleased**; the first cut will move these
-entries under a versioned heading as described in
-[RELEASING.md](RELEASING.md).
+See [RELEASING.md](RELEASING.md) for the release process.
 
 ## [Unreleased]
+
+## [0.1.0] - 2026-11-30
 
 ### Changed
 
@@ -298,6 +297,11 @@ entries under a versioned heading as described in
 
 ### Fixed
 
+- **Codex indexes are counted accurately in `scan --coverage`.** The report
+  excludes the measured SQLite files and their sidecars from the unclassified
+  walk and still shows unrelated files and directories under `~/.codex`.
+  ([#184](https://github.com/katagun/devdoctor/pull/184))
+
 - **Providers look where the tools actually keep things, and stop when a tool
   does not answer.** `terraform-workspaces` removes only `providers/` and
   `modules/`: deleting `.terraform` whole also dropped the selected workspace
@@ -491,4 +495,5 @@ entries under a versioned heading as described in
 - **Supply-chain hardening** — third-party GitHub Actions are pinned to commit
   SHAs, and CodeQL plus Dependabot keep code and dependencies under watch.
 
-[Unreleased]: https://github.com/katagun/devdoctor/commits/main
+[Unreleased]: https://github.com/katagun/devdoctor/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/katagun/devdoctor/releases/tag/v0.1.0
