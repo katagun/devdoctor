@@ -24,6 +24,15 @@ test("the dashboard's estimated reclaimable matches the disk page (#102)", async
   await expect(dashboard).toContainText(disk!);
 });
 
+test("a disk mosaic tile opens the matching provider filter", async ({ page }) => {
+  await page.goto("/dashboard");
+  const mosaic = page.getByRole("img", { name: "Disk reclaimable space mosaic" });
+  const tile = mosaic.locator(`a[aria-label="${CACHE_LABEL} drill-down"]`);
+  await expect(tile.locator("rect[fill]")).toHaveAttribute("fill", "var(--risk-safe)");
+  await tile.click();
+  await expect(page).toHaveURL(`/disk?provider=${CACHE_LABEL}`);
+});
+
 const SCAN_URL = /\/api\/(disk\/)?scan(\?|$)/;
 const DISK_LINK = { name: "disk", exact: true };
 
