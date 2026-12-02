@@ -5,9 +5,8 @@ two big "why didn't my free space change?" traps (Docker's VM disk and Time
 Machine local snapshots), preview a cleanup, then run the safe tier. It is
 written from a real session on a Mac that went from **14 GB to 70 GB free**.
 
-Assumes DevDoctor is installed (`uv tool install --from
-git+https://github.com/katagun/devdoctor devdoctor`). Every step is
-repeatable — nothing below deletes anything until step 6.
+Install DevDoctor from [this repository or its GitHub releases](https://github.com/katagun/devdoctor#install)
+before starting. The first five steps are read-only.
 
 ## 1. Scan and read the report
 

@@ -6,8 +6,8 @@
 DevDoctor is a local developer workstation resource manager.
 
 Today it includes the original devdoctor workflow: repeatable disk-cache
-analysis and interactive cleanup for macOS and Linux. The current installable
-Python package and CLI remain named `devdoctor` during the transition.
+analysis and interactive cleanup for macOS and Linux. The Python distribution
+and CLI are named `devdoctor`.
 
 **[See what it does → sysaidmin.com](https://sysaidmin.com/)**
 
@@ -18,6 +18,9 @@ and [FAQ](docs/faq.md). Agents and LLMs: read [docs/agents.md](docs/agents.md)
 (`llms.txt` / `llms-full.txt` ship at the site root).
 
 ## Install
+
+Install this project from [GitHub Releases](https://github.com/katagun/devdoctor/releases/latest)
+or the repository. The PyPI name `devdoctor` belongs to a different project.
 
 ```bash
 uv tool install --from git+https://github.com/katagun/devdoctor devdoctor
@@ -52,6 +55,11 @@ devdoctor diff --to live             # last snapshot vs current
 
 devdoctor providers                  # show registered providers and their availability
 ```
+
+From a repository checkout, run `uv run devdoctor scan --provider codex-cli-storage`
+to inspect Codex CLI storage. On macOS, `codex-desktop-cache` and
+`codex-desktop-artifact-sessions` report desktop storage. See the
+[provider catalogue](docs/providers.md) for the paths and cleanup behavior.
 
 ### What a cleanup run shows
 
@@ -137,8 +145,8 @@ devdoctor clean --execute --provider time-machine-local-snapshots
 ## Web UI
 
 ```bash
-# Install with the web extra
-uv tool install '.[web]' --force
+# Install the GitHub release wheel with the web extra
+uv tool install 'devdoctor[web] @ https://github.com/katagun/devdoctor/releases/download/v0.1.0/devdoctor-0.1.0-py3-none-any.whl'
 
 # Launch
 devdoctor serve
@@ -161,7 +169,7 @@ Dev loop:
 cd web && bun install --frozen-lockfile && cd ..
 
 # Terminal 1: FastAPI
-uv run devdoctor serve --port 8731 --no-browser
+uv run --extra web devdoctor serve --port 8731 --no-browser
 
 # Terminal 2: Vite with HMR (proxies /api to 8731)
 cd web && bun run dev
@@ -257,10 +265,8 @@ The CLI and web UI ship today; the desktop app and more are on the way. See
 
 ## Changelog and releases
 
-Notable changes are recorded in [CHANGELOG.md](CHANGELOG.md) (Keep a Changelog
-format, SemVer). DevDoctor is pre-1.0 and not yet published to PyPI; the
-repeatable steps for cutting a release are documented in
-[RELEASING.md](RELEASING.md).
+Notable changes are recorded in [CHANGELOG.md](CHANGELOG.md). See
+[RELEASING.md](RELEASING.md) for the GitHub release process and smoke tests.
 
 ## Contributing
 

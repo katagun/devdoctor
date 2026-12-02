@@ -39,10 +39,9 @@ the volume holding your home directory the scan accounts for. A scan reports
 what its providers know about, which is rarely most of the disk, and the line
 says so instead of letting the total read as "that is all there is".
 `--coverage` goes further: it sizes the home directory outside every classified
-path and lists the ten largest directories no provider accounts for, three
-levels deep. It walks what the scan did not, so expect it to take longer than
-the scan itself. It needs an unfiltered scan. Paths macOS will not let the
-terminal read are counted and reported, not guessed at.
+path and lists up to ten unclassified directories. It starts three levels
+deep and drills down when a single child accounts for at least 80% of a row's
+bytes. It needs an unfiltered scan and reports how many paths could not be read.
 
 ### `scan --json` contract
 
@@ -130,7 +129,8 @@ devdoctor history 1                  # the newest run, entry by entry
 ## `devdoctor providers` — what is available here
 
 Lists registered providers and whether each is available on this machine
-(missing binaries and wrong platforms are reported, not hidden).
+and reports missing binaries and unsupported platforms. See the
+[provider catalogue](providers.md) for each provider's paths and cleanup actions.
 
 ## `devdoctor serve` — local web UI
 

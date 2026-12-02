@@ -433,11 +433,12 @@ def test_scan_coverage_lists_what_no_provider_accounts_for(tmp_path, monkeypatch
 def test_scan_coverage_excludes_codex_indexes_without_hiding_other_files(tmp_path, monkeypatch):
     home = tmp_path / "home"
     monkeypatch.setenv("HOME", str(home))
+    monkeypatch.delenv("CODEX_HOME", raising=False)
     paths_yaml = tmp_path / "paths.yaml"
     paths_yaml.write_text("[]\n")
     monkeypatch.setenv("DEVDOCTOR_PATHS_YAML", str(paths_yaml))
     codex = home / ".codex"
-    cache = codex / "cache"
+    cache = codex / "other-cache"
     cache.mkdir(parents=True)
     (cache / "download").write_bytes(b"x" * 8192)
     (codex / "other.sqlite").write_bytes(b"x" * 4096)

@@ -31,6 +31,7 @@ def _payload(path: Path) -> None:
         ("editor-extensions", "desktop-apps", Risk.RECLAIMABLE),
         ("codex-desktop-cache", "desktop-apps", Risk.RECLAIMABLE),
         ("codex-desktop-artifact-sessions", "desktop-apps", Risk.DANGEROUS),
+        ("codex-cli-storage", "agents", Risk.DANGEROUS),
         ("codex-runtimes-cache", "agents", Risk.RECLAIMABLE),
         ("exo-models", "local-ai", Risk.RECLAIMABLE),
     ],
@@ -121,3 +122,31 @@ def test_codex_desktop_offers_only_verified_cache_paths(tmp_path: Path, monkeypa
     [advice] = entry.cleanup_actions()
     assert isinstance(advice, AdviceAction)
     assert "artifact sessions" in advice.message
+
+
+@pytest.mark.parametrize("configured", [False, True])
+def test_codex_cli_reports_only_selected_directories_as_advice(
+    tmp_path: Path, monkeypatch, configured: bool
+) -> None:
+    home = tmp_path / "home"
+    default = home / ".codex"
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.delenv("CODEX_HOME", raising=False)
+    codex = default
+    if configured:
+        codex = tmp_path / "custom Codex [home]"
+        monkeypatch.setenv("CODEX_HOME", str(codex))
+        _payload(default / "plugins")
+
+    expected = {codex / name for name in ("computer-use", "plugins", ".tmp", "cache")}
+    for path in expected | {codex / "sessions", codex / "worktrees"}:
+        _payload(path)
+    (codex / "auth.json").write_text("{}")
+
+    entries = _provider("codex-cli-storage").discover()
+    assert {entry.path for entry in entries} == expected
+    for entry in entries:
+        assert entry.footprint_bytes == 512
+        assert entry.reclaimable_bytes is None
+        [advice] = entry.cleanup_actions()
+        assert isinstance(advice, AdviceAction)

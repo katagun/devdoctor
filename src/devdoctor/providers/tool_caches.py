@@ -5,7 +5,7 @@ import os
 from pathlib import Path
 
 from devdoctor.providers.base import Provider, _stat_kwargs
-from devdoctor.sizer import size_path_detailed
+from devdoctor.sizer import SizeResult, size_many, size_path_detailed
 from devdoctor.types import (
     AdviceAction,
     CleanupAction,
@@ -36,10 +36,12 @@ def _path_entry(
     risk: Risk,
     actions: tuple[CleanupAction, ...],
     reclaimable: bool | None,
+    sizing: SizeResult | None = None,
 ) -> Entry | None:
-    if not path.exists():
-        return None
-    sizing = size_path_detailed(path)
+    if sizing is None:
+        if not path.exists():
+            return None
+        sizing = size_path_detailed(path)
     provider._note_skipped(list(sizing.skipped_paths))
     if sizing.allocated_bytes <= 0:
         return None
@@ -344,6 +346,44 @@ class CargoCacheProvider(Provider):
                 **_stat_kwargs(home),
             )
         ]
+
+
+class CodexCliStorageProvider(Provider):
+    name = "codex-cli-storage"
+    family = "agents"
+    description = "Codex CLI plugins, computer-use files, cache and staging data"
+    platforms = ("darwin", "linux")
+    risk = Risk.DANGEROUS
+    details = (
+        "Sizes computer-use, plugins, cache, and .tmp under CODEX_HOME (default ~/.codex). "
+        "Reports them as advice only."
+    )
+
+    def discover(self) -> list[Entry]:
+        configured = os.environ.get("CODEX_HOME")
+        home = Path(configured).absolute() if configured else Path.home() / ".codex"
+        advice = {
+            "computer-use": "Codex stores its computer-use helper and settings here.",
+            "plugins": "Use codex plugin remove to uninstall individual Codex plugins.",
+            "cache": "Let Codex manage this app and tool cache.",
+            ".tmp": "Codex uses this area for plugin data, staging files, and locks.",
+        }
+        paths = [path for name in advice if (path := home / name).is_dir()]
+        entries: list[Entry] = []
+        for path, sizing in zip(paths, size_many(paths), strict=True):
+            entry = _path_entry(
+                self,
+                path,
+                id_=str(path),
+                label=str(path),
+                risk=self.risk,
+                actions=(AdviceAction(advice[path.name]),),
+                reclaimable=False,
+                sizing=sizing,
+            )
+            if entry is not None:
+                entries.append(entry)
+        return entries
 
 
 class NuGetCacheProvider(Provider):

@@ -392,7 +392,7 @@ a{color:inherit;text-decoration:none}
       </div>
       <div class="hero-meta">
         <div class="m"><b>2</b><span>disk &amp; memory, one tool</span></div>
-        <div class="m"><b>50+</b><span>providers</span></div>
+        <div class="m"><b>100+</b><span>providers</span></div>
         <div class="m"><b>0</b><span>bytes leave your machine</span></div>
       </div>
     </div>
@@ -600,7 +600,7 @@ a{color:inherit;text-decoration:none}
     <div class="head">
       <span class="eyebrow">Knows where the bloat hides</span>
       <h2>Built for what modern dev work, and your agents, leave behind.</h2>
-      <p class="lede">Especially AI-assisted work: model weights and agent worktrees are the new disk sinks. DevDoctor ships with providers for the usual offenders, plus a YAML-driven list you can extend for anything else.</p>
+      <p class="lede">Scan model weights, agent worktrees, and Codex CLI and desktop storage alongside ordinary developer caches. Add your own paths with YAML.</p>
     </div>
     <div class="provs">
       <span class="prov"><svg class="pi" viewBox="0 0 24 24" fill="none"><circle cx="6" cy="5" r="2" stroke="currentColor" stroke-width="1.4"/><circle cx="6" cy="19" r="2" stroke="currentColor" stroke-width="1.4"/><circle cx="18" cy="8" r="2" stroke="currentColor" stroke-width="1.4"/><path d="M6 7v10M18 10c0 4-6 3-10 7" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg><span><span class="pn">Git worktrees</span> <span class="ps">agent scratch space</span></span></span>
@@ -740,7 +740,7 @@ a{color:inherit;text-decoration:none}
       <div class="case">
         <span class="who">Reference</span>
         <h3><a href="docs/providers.html">Provider catalogue</a></h3>
-        <p>What each of the 70+ providers covers and its risk level — safe, reclaimable, or dangerous.</p>
+        <p>What each provider covers, its risk level, and how to scan it.</p>
       </div>
       <div class="case">
         <span class="who">Machines</span>
@@ -758,7 +758,7 @@ a{color:inherit;text-decoration:none}
     <div class="head">
       <span class="eyebrow">Get started</span>
       <h2>Installed and scanning in under a minute.</h2>
-      <p class="lede">Requires Python 3.12+ on macOS or Linux. Install with <a href="https://docs.astral.sh/uv/" style="color:var(--accent-bright)">uv</a> and you're diagnosing immediately.</p>
+      <p class="lede">Requires Python 3.12+ on macOS or Linux. Use <a href="https://docs.astral.sh/uv/" style="color:var(--accent-bright)">uv</a> to install from <a href="https://github.com/katagun/devdoctor/releases/latest">GitHub Releases</a> or the repository. The PyPI name <code>devdoctor</code> belongs to a different project.</p>
     </div>
 
     <div style="display:flex;gap:.8rem;flex-wrap:wrap;margin-top:2.2rem">
@@ -767,8 +767,8 @@ a{color:inherit;text-decoration:none}
         <button class="copy" data-copy="uv tool install git+https://github.com/katagun/devdoctor" aria-label="Copy install command"><span class="ct">copy</span></button>
       </div>
       <div class="cmd">
-        <code><span class="pr">$ </span>uv tool install "devdoctor[web] @ git+https://github.com/katagun/devdoctor"</code>
-        <button class="copy" data-copy='uv tool install "devdoctor[web] @ git+https://github.com/katagun/devdoctor"' aria-label="Copy web install command"><span class="ct">copy</span></button>
+        <code><span class="pr">$ </span>uv tool install 'devdoctor[web] @ https://github.com/katagun/devdoctor/releases/download/v0.1.0/devdoctor-0.1.0-py3-none-any.whl'</code>
+        <button class="copy" data-copy="uv tool install 'devdoctor[web] @ https://github.com/katagun/devdoctor/releases/download/v0.1.0/devdoctor-0.1.0-py3-none-any.whl'" aria-label="Copy web install command"><span class="ct">copy</span></button>
       </div>
     </div>
 

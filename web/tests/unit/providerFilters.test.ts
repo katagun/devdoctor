@@ -1,5 +1,20 @@
 import { describe, expect, it } from "vitest";
-import { diskScanReady } from "@/lib/providerFilters";
+import { diskProviderParam, diskScanReady, NOTHING_ENABLED_PROVIDER } from "@/lib/providerFilters";
+
+describe("diskProviderParam", () => {
+  const providers = [{ name: "docker" }, { name: "uv-cache" }];
+
+  it("keeps a scan unfiltered when only removed providers are disabled", () => {
+    expect(diskProviderParam(providers, new Set(["retired-cache"]))).toBeUndefined();
+  });
+
+  it("filters only current providers and preserves the all-disabled case", () => {
+    expect(diskProviderParam(providers, new Set(["docker", "retired-cache"]))).toBe("uv-cache");
+    expect(diskProviderParam(providers, new Set(["docker", "uv-cache"]))).toBe(
+      NOTHING_ENABLED_PROVIDER,
+    );
+  });
+});
 
 describe("diskScanReady", () => {
   it("is ready at once when nothing is disabled: the filter never depends on the list", () => {

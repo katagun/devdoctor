@@ -10,9 +10,9 @@
 
 ## Checklist
 
-- [ ] `ruff check`, `ruff format`, and `mypy` pass
+- [ ] `ruff check`, `ruff format --check`, and `mypy` pass
 - [ ] `pytest` passes (and covers behavior changes / bug fixes)
-- [ ] Web changes: `bun run typecheck`, `bun run test`, and `bun run build` pass
+- [ ] Web changes pass lint, typecheck, unit tests, build, and Playwright tests
 - [ ] Safety model preserved (preview-first, risk labels, no-shell execution, no
       injectable content in generated scripts) — see CONTRIBUTING.md
-- [ ] Docs / comments updated if behavior or usage changed
+- [ ] Provider changes include the Markdown and HTML catalogue and a regenerated docs bundle

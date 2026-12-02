@@ -12,10 +12,9 @@ major version is `0`, breaking changes are allowed in minor bumps.
 
 ## What is and isn't automated
 
-- **Not yet published to PyPI.** Reserving the `devdoctor` name on PyPI is
-  tracked by [#7](https://github.com/katagun/devdoctor/issues/7); until then the
-  release process does **not** publish to PyPI, and there is no PyPI credential
-  anywhere in CI.
+- **Python packages are published on GitHub Releases.** The PyPI name
+  `devdoctor` belongs to a different project. The choice of a PyPI distribution
+  name is tracked in [#7](https://github.com/katagun/devdoctor/issues/7).
 - **No signed desktop distributable yet.** `bun run electron:pack` produces an
   **unsigned** `.app`. A signed and notarized `.dmg`/`.zip` is deferred to
   [#6](https://github.com/katagun/devdoctor/issues/6), which is blocked on an
@@ -79,6 +78,12 @@ uv build
 The sdist and wheel include the bundle from
 `src/devdoctor/web/_static/dist`.
 
+Smoke-test the wheel in a fresh Python environment before pushing the tag.
+Install the wheel with the `web` extra, run `devdoctor providers`, and launch
+`devdoctor serve --no-browser`. Check `/api/health` and open the Providers and
+Dashboard pages to verify the bundled assets load. Repeat the install from the
+published GitHub asset to verify what users receive.
+
 For the desktop app (macOS only, unsigned):
 
 ```bash
@@ -117,7 +122,6 @@ build, noting that it is unsigned until [#6](https://github.com/katagun/devdocto
 
 ### 8. PyPI (deferred)
 
-Skipped until the package name is reserved
-([#7](https://github.com/katagun/devdoctor/issues/7)). Once that lands, the
-publish step (`uv publish` with a trusted-publisher / API token) can be added
-here and, if desired, to the release workflow.
+Use GitHub release assets until a PyPI distribution name is selected and
+publishing access is configured. Track that decision in
+[#7](https://github.com/katagun/devdoctor/issues/7).
