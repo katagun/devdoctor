@@ -12,8 +12,11 @@
   risk: safe
   platforms: [darwin, linux]
   paths:
-    - ~/.cache/pypoetry
-    - ~/Library/Caches/pypoetry
+    # Not the parent: pypoetry/virtualenvs holds every project's environment.
+    - ~/.cache/pypoetry/cache
+    - ~/.cache/pypoetry/artifacts
+    - ~/Library/Caches/pypoetry/cache
+    - ~/Library/Caches/pypoetry/artifacts
   recipe: "rm -rf {path}"
 
 - name: npm-cache
@@ -22,7 +25,7 @@
   platforms: [darwin, linux]
   paths:
     - ~/.npm/_cacache
-  recipe: "npm cache clean --force"
+  recipe: "rm -rf {path}"
 
 - name: homebrew-downloads
   description: Homebrew download cache
@@ -30,7 +33,7 @@
   platforms: [darwin, linux]
   paths:
     - ~/Library/Caches/Homebrew
-  recipe: "brew cleanup --prune=all"
+  recipe: "rm -rf {path}"
 
 - name: lm-studio-extensions
   description: LM Studio extension downloads
@@ -617,6 +620,30 @@
     - ~/.windsurf/extensions
   recipe:
     - "echo 'Installed extensions are part of your editor setup. Uninstall the ones you no longer use from the Extensions view, or from a shell: code --uninstall-extension <publisher.name> (cursor and windsurf take the same flag). Deleting the directory removes every extension at once.'"
+
+- name: codex-desktop-cache
+  description: Codex desktop caches rebuilt on launch (quit Codex before clearing)
+  risk: reclaimable
+  platforms: [darwin]
+  family: desktop-apps
+  # Codex 26.1120.50957 recreated files at these exact paths on restart.
+  paths:
+    - ~/Library/Application Support/Codex/GraphiteDawnCache
+    - ~/Library/Application Support/Codex/Default/Cache
+    - ~/Library/Application Support/Codex/Default/Code Cache
+    - ~/Library/Application Support/Codex/Default/GPUCache
+    - ~/Library/Application Support/Codex/Default/DawnGraphiteCache
+    - ~/Library/Application Support/Codex/Default/DawnWebGPUCache
+  recipe: "rm -rf {path}"
+
+- name: codex-desktop-artifact-sessions
+  description: Local Codex desktop artifact session data
+  risk: dangerous
+  platforms: [darwin]
+  family: desktop-apps
+  paths:
+    - ~/Library/Application Support/Codex/artifact-sessions
+  recipe: "echo 'These files hold local Codex artifact sessions. Review the artifacts in Codex and preserve any data you want to keep.'"
 
 - name: codex-runtimes-cache
   description: Codex CLI downloaded runtimes

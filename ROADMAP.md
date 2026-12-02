@@ -1,11 +1,35 @@
 # DevDoctor Roadmap
 
-DevDoctor is pre-1.0. The **CLI and local web UI ship today**; this roadmap
-tracks what's next. It's a snapshot of intent, not a commitment to dates — the
-living backlog lives in [GitHub Issues](https://github.com/katagun/devdoctor/issues).
+DevDoctor is pre-1.0. The **CLI and local web UI are available from the
+repository**. This roadmap summarizes what's available and what's planned.
+The backlog lives in [GitHub Issues](https://github.com/katagun/devdoctor/issues).
 
 ## Recently shipped
 
+- **Agent and editor caches** — VS Code and Cursor extension downloads and
+  logs, Cursor's staged updates, Codex CLI runtimes, and exo models. Installed
+  extensions for VS Code, Cursor, and Windsurf come with uninstall guidance.
+  ([#148](https://github.com/katagun/devdoctor/pull/148))
+- **Agent session retention** — Codex and Claude Code transcripts are grouped
+  by age, with cleanup offered for sessions past the retention threshold
+  (90 days by default). Codex's SQLite indexes and logs are sized for advice,
+  and OpenCode's database is sized and queried read-only for session counts.
+  ([#84](https://github.com/katagun/devdoctor/issues/84))
+- **More developer caches and toolchains** — pre-commit, Puppeteer, node-gyp,
+  Electron, opam, Docling, and others. Installed rustup toolchains, nvm and
+  pyenv versions, Vagrant boxes, and Steampipe plugins come with tool-specific
+  removal guidance. ([#88](https://github.com/katagun/devdoctor/issues/88))
+- **Terraform workspaces** — scans measure duplicate provider binaries and
+  recommend `TF_PLUGIN_CACHE_DIR`. Cleanup offers the downloadable plugins and
+  modules and preserves the selected workspace and backend settings.
+  ([#82](https://github.com/katagun/devdoctor/issues/82),
+  [#182](https://github.com/katagun/devdoctor/pull/182))
+- **Cleanup results and timeouts** — the web summary shows the measured
+  change in free space. Cleanup records partial results after an interruption,
+  and stalled provider and cleanup commands time out.
+  ([#160](https://github.com/katagun/devdoctor/pull/160),
+  [#180](https://github.com/katagun/devdoctor/pull/180),
+  [#182](https://github.com/katagun/devdoctor/pull/182))
 - **Colima** — `colima-vm-disk` reports Lima disk images against what they
   reserve and gives `colima stop` / `colima delete` guidance instead of a raw
   delete; `colima-cache` offers the downloaded base images.
@@ -18,7 +42,10 @@ living backlog lives in [GitHub Issues](https://github.com/katagun/devdoctor/iss
   ([#127](https://github.com/katagun/devdoctor/issues/127))
 - **Coverage** — every unfiltered scan says how much of the volume's used space
   it accounts for, and `scan --coverage` lists the largest directories no
-  provider claims. ([#81](https://github.com/katagun/devdoctor/issues/81))
+  provider claims. When one child directory holds at least 80% of a listed
+  directory's bytes, the report drills down to show where the space is used.
+  ([#81](https://github.com/katagun/devdoctor/issues/81),
+  [#183](https://github.com/katagun/devdoctor/pull/183))
 - **Sparse images** — a VM disk such as `Docker.raw` is reported by what it
   occupies, with a note on what it reserves; the gap is never offered as
   reclaimable. ([#86](https://github.com/katagun/devdoctor/issues/86))
@@ -51,28 +78,15 @@ living backlog lives in [GitHub Issues](https://github.com/katagun/devdoctor/iss
   path traversal and command injection into the recipe script, and SHA-pinned
   Actions with CodeQL and Dependabot.
 
-## Next — what a coverage scan still misses
+## Next for disk coverage
 
-Every unfiltered scan now says what share of the disk it accounts for; the
-items below are the largest gaps a coverage scan reports, in the order the
-numbers suggest.
-
-1. **AI agent and IDE footprint** — Cursor, Codex, OpenCode, Windsurf, exo,
-   editor extensions: tens of gigabytes with little coverage today.
-   ([#83](https://github.com/katagun/devdoctor/issues/83))
-2. **Agent session stores with age-based retention** — transcripts are the
-   user's history, not a cache, so the primitive is "sessions older than N
-   days", never a blanket delete.
-   ([#84](https://github.com/katagun/devdoctor/issues/84))
-3. **Remaining developer caches** — rustup toolchains, nvm versions, pyenv,
-   pre-commit, puppeteer, vagrant boxes, steampipe.
-   ([#88](https://github.com/katagun/devdoctor/issues/88))
-4. **Terraform** — `.terraform/providers` duplicated across workspaces; the
-   fix is `TF_PLUGIN_CACHE_DIR` advice, not deletion.
-   ([#82](https://github.com/katagun/devdoctor/issues/82))
-5. **Duplicate files** — advice only, and honestly small: hundreds of
-   megabytes, not gigabytes, on the machine that was measured.
-   ([#90](https://github.com/katagun/devdoctor/issues/90))
+- **Remaining agent and editor storage** — measure the Codex app footprint and
+  additional CLI directories, Cursor's `Code Cache` and agent data, OpenCode
+  storage beyond its session database, and the other paths in the original
+  proposal. Use current measurements to prioritize the remaining paths.
+  ([#83](https://github.com/katagun/devdoctor/issues/83))
+- **Duplicate files** — advice only, with roughly 700 MB of duplicates on the
+  reference machine. ([#90](https://github.com/katagun/devdoctor/issues/90))
 
 ## Release work
 
