@@ -89,6 +89,8 @@ The backlog lives in [GitHub Issues](https://github.com/katagun/devdoctor/issues
   beyond its session database, and the other paths in the original proposal.
   Use current measurements to prioritize the remaining paths.
   ([#83](https://github.com/katagun/devdoctor/issues/83))
+- **OpenClaw session retention** — measure session histories by age and
+  determine how to preserve active sessions before offering any removal.
 - **Duplicate files** — advice only, with roughly 700 MB of duplicates on the
   reference machine. ([#90](https://github.com/katagun/devdoctor/issues/90))
 
