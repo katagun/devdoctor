@@ -9,6 +9,8 @@ See [RELEASING.md](RELEASING.md) for the release process.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-02
+
 ### Added
 
 - **OpenClaw gateway logs.** Scans report service logs and dated structured
@@ -20,6 +22,8 @@ See [RELEASING.md](RELEASING.md) for the release process.
   sessions as advice only and offers cleanup for six cache directories that
   Codex recreated on restart in an isolated profile.
   ([#83](https://github.com/katagun/devdoctor/issues/83))
+- **DevDoctor favicon.** The landing page, rendered docs, and local web UI
+  use the DevDoctor icon. ([#187](https://github.com/katagun/devdoctor/pull/187))
 
 ### Fixed
 
@@ -513,5 +517,6 @@ See [RELEASING.md](RELEASING.md) for the release process.
 - **Supply-chain hardening** — third-party GitHub Actions are pinned to commit
   SHAs, and CodeQL plus Dependabot keep code and dependencies under watch.
 
-[Unreleased]: https://github.com/katagun/devdoctor/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/katagun/devdoctor/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/katagun/devdoctor/releases/tag/v0.2.0
 [0.1.0]: https://github.com/katagun/devdoctor/releases/tag/v0.1.0

@@ -13,6 +13,7 @@ from starlette.routing import Mount
 from starlette.staticfiles import StaticFiles
 from starlette.types import Scope
 
+from devdoctor import __version__
 from devdoctor.config import load_app_settings
 from devdoctor.logging_config import configure_logging
 from devdoctor.ports import Shell
@@ -91,7 +92,7 @@ def build_app(
     # uvicorn's own logging config. DEVDOCTOR_VERBOSE=1 raises us to DEBUG.
     configure_logging(_env_flag("DEVDOCTOR_VERBOSE"))
 
-    app = FastAPI(title="DevDoctor", version="0.1.0")
+    app = FastAPI(title="DevDoctor", version=__version__)
     app.add_middleware(HostHeaderMiddleware, allowed_hosts=allowed_hosts)
     app.state.shell = shell
     app.state.app_settings = load_app_settings()
