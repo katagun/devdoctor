@@ -35,6 +35,7 @@
 <tr><td><code>rustup-toolchains</code>, <code>nvm-node-versions</code>, <code>pyenv-versions</code></td><td>Installed toolchains and language versions, one entry each; advice names the tool's own uninstall command</td></tr>
 <tr><td><code>vagrant-boxes</code>, <code>steampipe-plugins</code>, <code>docling-cache</code></td><td>Downloaded boxes and plugins (advice), Docling models</td></tr>
 <tr><td><code>editor-extensions</code></td><td>Installed VS Code, Cursor and Windsurf extensions (advice)</td></tr>
+<tr><td><code>codex-desktop-cache</code> (macOS)</td><td>GPU, HTTP, and code cache directories verified to rebuild in Codex desktop. Quit Codex before cleaning them.</td></tr>
 <tr><td><code>codex-runtimes-cache</code>, <code>exo-models</code></td><td>Codex CLI downloaded runtimes, exo model weights</td></tr>
 <tr><td><code>git-worktrees</code></td><td>Linked worktrees whose branches are fully integrated</td></tr>
 <tr><td><code>time-machine-local-snapshots</code> (macOS)</td><td>Local snapshots; all-but-newest bundle plus per-snapshot entries</td></tr>
@@ -52,6 +53,7 @@
 
 <h2>Dangerous — may hold user data</h2>
 <table><tr><th>Provider</th><th>Covers</th></tr>
+<tr><td><code>codex-desktop-artifact-sessions</code> (macOS)</td><td>Local <code>artifact-sessions</code> directory, sized for advice only</td></tr>
 <tr><td><code>codex-sessions</code>, <code>claude-code-sessions</code></td><td>Agent transcripts in age buckets; only buckets past the 90-day retention floor are offered, one session at a time</td></tr>
 <tr><td><code>opencode-sessions</code></td><td>OpenCode's session database, counted by age read-only; never edited</td></tr>
 <tr><td><code>large-files</code></td><td>Unusually large files — user data until you say otherwise</td></tr>
@@ -62,7 +64,7 @@
 
 <h2>Platform notes</h2>
 <ul>
-<li><code>time-machine-local-snapshots</code> and <code>xcode-development-data</code> need macOS. Everything else runs on macOS and Linux.</li>
+<li>The Codex desktop, Time Machine snapshot, and Xcode providers need macOS.</li>
 <li>Providers report <em>unavailability</em> instead of failing: a missing binary or wrong platform shows up in <code>devdoctor providers</code> and in the report's <code>diagnostics</code>, never as a crash.</li>
 <li>Unmeasurable entries (e.g. snapshot sizes macOS does not disclose) are offered with unknown size rather than hidden.</li>
 <li>Project discovery is bounded to common code roots or <code>DEVDOCTOR_PROJECT_ROOTS</code>.</li>

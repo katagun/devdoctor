@@ -198,6 +198,8 @@ class Entry:
     # Ids of other entries whose cleanup this entry subsumes. Approving a
     # covering entry skips (never prompts nor executes) the covered entries.
     covers: tuple[str, ...] = ()
+    # Scan-time override when the entry measures only selected paths under its display path.
+    coverage_paths: tuple[Path, ...] = field(default=(), repr=False, compare=False)
 
     @property
     def footprint_bytes(self) -> int | None:
@@ -368,6 +370,9 @@ class CleanupOpts:
     yes_safe: bool = False
     allow_dangerous: bool = False
     providers: frozenset[str] | None = None
+    # Skip a path that is gone by the time its turn comes instead of running `rm`
+    # on it. Real runs set this; the state machine alone never touches the disk.
+    skip_missing_paths: bool = False
 
 
 @dataclass
@@ -772,7 +777,8 @@ class Report:
 
 
 # Choice letters: y=yes, n=no, a=all-remaining-in-provider, s=skip-provider, q=quit
-Choice = Literal["y", "n", "a", "s", "q"]
+# "unanswered" is what an unattended run answers: nobody is there to be asked.
+Choice = Literal["y", "n", "a", "s", "q", "unanswered"]
 PromptChoice = Callable[[Entry], Choice]
 Confirm = Callable[[str], bool]
 

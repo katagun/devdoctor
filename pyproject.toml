@@ -41,12 +41,14 @@ dev = [
 [project.scripts]
 devdoctor = "devdoctor.cli:main"
 
+[tool.hatch.build]
+artifacts = ["/src/devdoctor/web/_static/dist/**"]
+
+[tool.hatch.build.targets.sdist]
+exclude = ["/web/node_modules"]
+
 [tool.hatch.build.targets.wheel]
 packages = ["src/devdoctor"]
-
-[tool.hatch.build.targets.wheel.force-include]
-"src/devdoctor/data/paths.yaml" = "devdoctor/data/paths.yaml"
-"src/devdoctor/web/_static/dist" = "devdoctor/web/_static/dist"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
