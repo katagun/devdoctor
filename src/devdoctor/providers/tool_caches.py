@@ -2,6 +2,9 @@ from __future__ import annotations
 
 import json
 import os
+import re
+import stat
+import sys
 from pathlib import Path
 
 from devdoctor.providers.base import Provider, _stat_kwargs
@@ -384,6 +387,89 @@ class CodexCliStorageProvider(Provider):
             if entry is not None:
                 entries.append(entry)
         return entries
+
+
+_OPENCLAW_SERVICE_LOG = re.compile(r"gateway(?:-[A-Za-z0-9_-]+)?(?:\.err)?\.log")
+_OPENCLAW_DATED_LOG = re.compile(
+    r"openclaw(?:-[a-z0-9-]+)?-[0-9]{4}-[0-9]{2}-[0-9]{2}(?:\.[1-5])?\.log"
+)
+
+
+class OpenClawGatewayLogsProvider(Provider):
+    name = "openclaw-gateway-logs"
+    family = "agents"
+    description = "OpenClaw gateway service and structured logs"
+    platforms = ("darwin", "linux")
+    risk = Risk.DANGEROUS
+    details = (
+        "Sizes known gateway logs in OpenClaw state and macOS service log directories. "
+        "Reports log files as advice only."
+    )
+
+    def discover(self) -> list[Entry]:
+        home = Path.home()
+        state_home = Path(os.environ.get("OPENCLAW_HOME") or home).expanduser().absolute()
+        configured = os.environ.get("OPENCLAW_STATE_DIR")
+        states = (
+            [Path(configured).expanduser().absolute()]
+            if configured
+            else [state_home / ".openclaw", *sorted(state_home.glob(".openclaw-*"))]
+        )
+        directories = [state / "logs" for state in states]
+        if sys.platform == "darwin":
+            directories.append(home / "Library" / "Logs" / "openclaw")
+
+        logs: dict[Path, AdviceAction] = {}
+        for directory in dict.fromkeys(directories):
+            logs.update(self._log_files(directory))
+
+        entries: list[Entry] = []
+        for path, sizing in zip(logs, size_many(list(logs)), strict=True):
+            entry = _path_entry(
+                self,
+                path,
+                id_=str(path),
+                label=str(path),
+                risk=self.risk,
+                actions=(logs[path],),
+                reclaimable=False,
+                sizing=sizing,
+            )
+            if entry is not None:
+                entries.append(entry)
+        return entries
+
+    def _log_files(self, directory: Path) -> dict[Path, AdviceAction]:
+        try:
+            if directory.is_symlink():
+                return {}
+            paths = sorted(directory.iterdir())
+        except (FileNotFoundError, NotADirectoryError):
+            return {}
+        except OSError:
+            self._note_skipped([directory])
+            return {}
+
+        logs: dict[Path, AdviceAction] = {}
+        for path in paths:
+            if _OPENCLAW_SERVICE_LOG.fullmatch(path.name):
+                advice = (
+                    "The gateway may be writing to this service log. Review service log rotation."
+                )
+            elif _OPENCLAW_DATED_LOG.fullmatch(path.name):
+                advice = "OpenClaw manages structured log rotation through logging.maxFileBytes."
+            else:
+                continue
+            try:
+                is_file = stat.S_ISREG(path.lstat().st_mode)
+            except FileNotFoundError:
+                continue  # Rotation can move a file after it was listed.
+            except OSError:
+                self._note_skipped([path])
+                continue
+            if is_file:
+                logs[path] = AdviceAction(advice)
+        return logs
 
 
 class NuGetCacheProvider(Provider):

@@ -11,6 +11,8 @@ See [RELEASING.md](RELEASING.md) for the release process.
 
 ### Added
 
+- **OpenClaw gateway logs.** Scans report service logs and dated structured
+  logs, including numbered archives, as advice-only entries.
 - **Codex CLI storage.** Scans size `computer-use`, `plugins`, `cache`, and
   `.tmp` under `CODEX_HOME` as advice-only entries.
   ([#83](https://github.com/katagun/devdoctor/issues/83))

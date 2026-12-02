@@ -57,6 +57,7 @@
 <tr><td><code>codex-desktop-artifact-sessions</code> (macOS)</td><td>Local <code>artifact-sessions</code> directory, sized for advice only</td></tr>
 <tr><td><code>codex-cli-storage</code></td><td><code>computer-use</code>, <code>plugins</code>, <code>cache</code>, and <code>.tmp</code> under <code>CODEX_HOME</code> (default <code>~/.codex</code>), sized for advice only</td></tr>
 <tr><td><code>codex-sessions</code>, <code>claude-code-sessions</code></td><td>Agent transcripts in age buckets; only buckets past the 90-day retention floor are offered, one session at a time</td></tr>
+<tr><td><code>openclaw-gateway-logs</code></td><td>Gateway service logs, dated structured logs, and numbered archives in known OpenClaw log directories. Advice only.</td></tr>
 <tr><td><code>opencode-sessions</code></td><td>OpenCode's session database, counted by age read-only; never edited</td></tr>
 <tr><td><code>large-files</code></td><td>Unusually large files — user data until you say otherwise</td></tr>
 <tr><td><code>downloads</code></td><td><code>~/Downloads</code></td></tr>
@@ -72,6 +73,10 @@ devdoctor scan --provider codex-cli-storage --json
 # macOS
 devdoctor scan --provider codex-desktop-cache,codex-desktop-artifact-sessions --json</code></pre>
 <p>Codex desktop 26.1120.50957 recreated files in the six listed cache directories when restarted in an isolated profile.</p>
+
+<h2>Check OpenClaw logs</h2>
+<pre><code>devdoctor scan --provider openclaw-gateway-logs --json</code></pre>
+<p>The provider checks <code>logs/</code> under <code>OPENCLAW_STATE_DIR</code> or the standard state and profile directories under <code>OPENCLAW_HOME</code> or your home. On macOS it also checks <code>~/Library/Logs/openclaw</code>. Gateway stdout and stderr can stay open for writes. See <a href="https://docs.openclaw.ai/logging">OpenClaw logging</a> for structured log rotation.</p>
 
 <h2>Platform notes</h2>
 <ul>
