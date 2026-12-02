@@ -9,6 +9,13 @@ See [RELEASING.md](RELEASING.md) for the release process.
 
 ## [Unreleased]
 
+### Added
+
+- **Codex desktop footprint on macOS.** The scan reports local artifact
+  sessions as advice only and offers cleanup for six cache directories that
+  Codex recreated on restart in an isolated profile.
+  ([#83](https://github.com/katagun/devdoctor/issues/83))
+
 ## [0.1.0] - 2026-11-30
 
 ### Changed
