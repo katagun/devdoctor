@@ -4,8 +4,8 @@
 #
 # Why these three steps are all needed:
 #   1. `bun run build` writes a new JS/CSS bundle under
-#      src/devdoctor/web/_static/dist/. hatchling force-includes that path
-#      when building the wheel, so the bundle ships inside the installed tool.
+#      src/devdoctor/web/_static/dist/. Hatchling includes the bundle in the
+#      wheel so the installed tool can serve it.
 #   2. `uv cache clean devdoctor` drops any wheel uv already cached for this
 #      source. Without this, `uv tool install --force` happily reuses the
 #      stale wheel and you'll keep seeing "assets are not built yet".

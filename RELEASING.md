@@ -28,7 +28,7 @@ major version is `0`, breaking changes are allowed in minor bumps.
 ## Prerequisites
 
 - [`uv`](https://docs.astral.sh/uv/) for the Python build.
-- Bun and Node 24 (only if you are also producing the desktop app).
+- Bun and Node 24 to build the bundled web UI.
 - Push access to `main` and permission to create tags and releases.
 - A clean working tree on an up-to-date `main`.
 
@@ -71,14 +71,13 @@ and let CI (Python + web) go green. Merge it.
 From an up-to-date checkout of the merged commit:
 
 ```bash
-# Python sdist + wheel (hatchling backend) → dist/
+# Build the web bundle before building the sdist and wheel in dist/.
+(cd web && bun ci && bun run build)
 uv build
 ```
 
-The wheel force-includes the built web bundle
-(`src/devdoctor/web/_static/dist`), so if you are building the wheel by hand
-run the web build first — `./scripts/deploy.sh` or `cd web && bun run build` —
-otherwise the packaged UI shows the "assets are not built yet" placeholder.
+The sdist and wheel include the bundle from
+`src/devdoctor/web/_static/dist`.
 
 For the desktop app (macOS only, unsigned):
 

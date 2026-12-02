@@ -29,6 +29,8 @@ def _payload(path: Path) -> None:
         ("vscode-logs", "desktop-apps", Risk.SAFE),
         ("cursor-logs", "desktop-apps", Risk.SAFE),
         ("editor-extensions", "desktop-apps", Risk.RECLAIMABLE),
+        ("codex-desktop-cache", "desktop-apps", Risk.RECLAIMABLE),
+        ("codex-desktop-artifact-sessions", "desktop-apps", Risk.DANGEROUS),
         ("codex-runtimes-cache", "agents", Risk.RECLAIMABLE),
         ("exo-models", "local-ai", Risk.RECLAIMABLE),
     ],
@@ -80,3 +82,42 @@ def test_installed_editor_extensions_are_advice_per_editor(
         assert entry.reclaimable_bytes is None
         assert all(isinstance(action, AdviceAction) for action in entry.actions)
         assert "--uninstall-extension" in " ".join(a.message for a in entry.actions)
+
+
+def test_codex_desktop_offers_only_verified_cache_paths(tmp_path: Path, monkeypatch) -> None:
+    home = tmp_path / "home"
+    monkeypatch.setenv("HOME", str(home))
+    codex = home / "Library" / "Application Support" / "Codex"
+    caches = {
+        codex / "GraphiteDawnCache",
+        codex / "Default" / "Cache",
+        codex / "Default" / "Code Cache",
+        codex / "Default" / "GPUCache",
+        codex / "Default" / "DawnGraphiteCache",
+        codex / "Default" / "DawnWebGPUCache",
+    }
+    artifacts = codex / "artifact-sessions"
+    for path in caches | {
+        artifacts,
+        codex / "component_crx_cache",
+        codex / "Cache",
+        codex / "Default" / "Local Storage",
+        codex / "Default" / "IndexedDB",
+        home / "Library" / "Caches" / "Codex",
+    }:
+        _payload(path)
+
+    entries = _provider("codex-desktop-cache").discover()
+    assert {entry.path for entry in entries} == caches
+    for entry in entries:
+        assert entry.path is not None
+        assert entry.cleanup_actions() == (DeletePathAction(entry.path),)
+        assert entry.reclaimable_bytes == entry.footprint_bytes == 512
+
+    [entry] = _provider("codex-desktop-artifact-sessions").discover()
+    assert entry.path == artifacts
+    assert entry.footprint_bytes == 512
+    assert entry.reclaimable_bytes is None
+    [advice] = entry.cleanup_actions()
+    assert isinstance(advice, AdviceAction)
+    assert "artifact sessions" in advice.message
