@@ -2,6 +2,7 @@ from pathlib import Path
 
 from starlette.testclient import TestClient
 
+from devdoctor import __version__
 from devdoctor.web.app import build_app
 from tests.conftest import FakeShell
 
@@ -49,7 +50,7 @@ def test_health_route_supports_desktop_readiness(tmp_path: Path):
 
     r = client.get("/api/health", headers={"Host": "testserver"})
     assert r.status_code == 200
-    assert r.json() == {"ok": True, "app": "DevDoctor", "version": "0.1.0"}
+    assert r.json() == {"ok": True, "app": "DevDoctor", "version": __version__}
 
 
 def test_unknown_api_route_is_404_not_spa(tmp_path: Path):

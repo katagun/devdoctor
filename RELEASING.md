@@ -6,9 +6,7 @@ deliberately lightweight and pre-1.0: DevDoctor follows
 major version is `0`, breaking changes are allowed in minor bumps.
 
 > **Note on names:** the product is **DevDoctor**; the installable Python
-> package and CLI are still named `devdoctor`. There are two version strings to
-> keep in sync — `pyproject.toml` (the package) and `web/package.json` (the web
-> UI and desktop shell).
+> package and CLI are still named `devdoctor`. Keep the package and app version strings in sync.
 
 ## What is and isn't automated
 
@@ -38,12 +36,17 @@ major version is `0`, breaking changes are allowed in minor bumps.
 Decide the new `x.y.z` per SemVer based on what's in the `[Unreleased]` section
 of [CHANGELOG.md](CHANGELOG.md).
 
-### 2. Bump the version in both manifests
+### 2. Bump the package and app versions
 
 The two must stay in sync:
 
 - `pyproject.toml` → `[project]` `version`
 - `web/package.json` → `version`
+- `src/devdoctor/__init__.py` → `__version__` (used by the health endpoint)
+
+Run `uv lock` to refresh the editable package entry. Update the GitHub wheel
+URLs in the README, web guide, and rendered HTML, then regenerate the docs
+bundle with `uv run --no-sync python scripts/build_llms_full.py`.
 
 ### 3. Update the changelog
 

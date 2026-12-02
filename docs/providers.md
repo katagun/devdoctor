@@ -72,8 +72,7 @@ The Codex CLI provider reports each of its four directories separately. The
 `.tmp` directory can contain bundled plugin data, marketplace files, and locks.
 Use `codex plugin remove` to uninstall an individual plugin.
 
-Use a repository build to check the Codex storage providers while they are
-listed under [Unreleased](../CHANGELOG.md#unreleased).
+The Codex storage providers are available from [v0.2.0](https://github.com/katagun/devdoctor/releases/tag/v0.2.0).
 
 ```bash
 devdoctor providers

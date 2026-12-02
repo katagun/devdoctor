@@ -329,7 +329,7 @@ machine: the server binds loopback and serves the SPA plus a JSON API.
 
 ```bash
 # Install the GitHub release wheel with the web extra
-uv tool install 'devdoctor[web] @ https://github.com/katagun/devdoctor/releases/download/v0.1.0/devdoctor-0.1.0-py3-none-any.whl'
+uv tool install 'devdoctor[web] @ https://github.com/katagun/devdoctor/releases/download/v0.2.0/devdoctor-0.2.0-py3-none-any.whl'
 
 # Launch (opens a browser tab at a random free port)
 devdoctor serve
@@ -479,8 +479,7 @@ The Codex CLI provider reports each of its four directories separately. The
 `.tmp` directory can contain bundled plugin data, marketplace files, and locks.
 Use `codex plugin remove` to uninstall an individual plugin.
 
-Use a repository build to check the Codex storage providers while they are
-listed under [Unreleased](../CHANGELOG.md#unreleased).
+The Codex storage providers are available from [v0.2.0](https://github.com/katagun/devdoctor/releases/tag/v0.2.0).
 
 ```bash
 devdoctor providers
