@@ -11,10 +11,19 @@ See [RELEASING.md](RELEASING.md) for the release process.
 
 ### Added
 
+- **Codex CLI storage.** Scans size `computer-use`, `plugins`, `cache`, and
+  `.tmp` under `CODEX_HOME` as advice-only entries.
+  ([#83](https://github.com/katagun/devdoctor/issues/83))
 - **Codex desktop footprint on macOS.** The scan reports local artifact
   sessions as advice only and offers cleanup for six cache directories that
   Codex recreated on restart in an isolated profile.
   ([#83](https://github.com/katagun/devdoctor/issues/83))
+
+### Fixed
+
+- Disk scans keep their coverage totals, dashboard data, and automatic
+  snapshots when the saved provider exclusions only name removed providers.
+  ([#158](https://github.com/katagun/devdoctor/issues/158))
 
 ## [0.1.0] - 2026-11-30
 

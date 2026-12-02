@@ -12,6 +12,7 @@
 <nav class="topnav"><a class="home" href="../">DevDoctor</a><a href="./">Docs</a></nav>
 <h1>Reclaim disk space with DevDoctor</h1>
 <p class="lede">A full cleanup pass — scan, read the report, handle the two big "why didn't my free space change?" traps (Docker's VM disk and Time Machine local snapshots), preview a cleanup, then run the safe tier. Written from a real session on a Mac that went from <b>14 GB to 70 GB free</b>. Nothing below deletes anything until step 6.</p>
+<p>Install DevDoctor from <a href="https://github.com/katagun/devdoctor#install">this repository or its GitHub releases</a> before starting.</p>
 
 <h2>1. Scan and read the report</h2>
 <pre><code>devdoctor scan --json &gt; /tmp/dd_report.json</code></pre>

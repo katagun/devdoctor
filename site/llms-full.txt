@@ -13,9 +13,8 @@ two big "why didn't my free space change?" traps (Docker's VM disk and Time
 Machine local snapshots), preview a cleanup, then run the safe tier. It is
 written from a real session on a Mac that went from **14 GB to 70 GB free**.
 
-Assumes DevDoctor is installed (`uv tool install --from
-git+https://github.com/katagun/devdoctor devdoctor`). Every step is
-repeatable — nothing below deletes anything until step 6.
+Install DevDoctor from [this repository or its GitHub releases](https://github.com/katagun/devdoctor#install)
+before starting. The first five steps are read-only.
 
 ## 1. Scan and read the report
 
@@ -214,10 +213,9 @@ the volume holding your home directory the scan accounts for. A scan reports
 what its providers know about, which is rarely most of the disk, and the line
 says so instead of letting the total read as "that is all there is".
 `--coverage` goes further: it sizes the home directory outside every classified
-path and lists the ten largest directories no provider accounts for, three
-levels deep. It walks what the scan did not, so expect it to take longer than
-the scan itself. It needs an unfiltered scan. Paths macOS will not let the
-terminal read are counted and reported, not guessed at.
+path and lists up to ten unclassified directories. It starts three levels
+deep and drills down when a single child accounts for at least 80% of a row's
+bytes. It needs an unfiltered scan and reports how many paths could not be read.
 
 ### `scan --json` contract
 
@@ -305,7 +303,8 @@ devdoctor history 1                  # the newest run, entry by entry
 ## `devdoctor providers` — what is available here
 
 Lists registered providers and whether each is available on this machine
-(missing binaries and wrong platforms are reported, not hidden).
+and reports missing binaries and unsupported platforms. See the
+[provider catalogue](providers.md) for each provider's paths and cleanup actions.
 
 ## `devdoctor serve` — local web UI
 
@@ -329,8 +328,8 @@ machine: the server binds loopback and serves the SPA plus a JSON API.
 ## Launch
 
 ```bash
-# Install with the web extra (once)
-uv tool install '.[web]' --force
+# Install the GitHub release wheel with the web extra
+uv tool install 'devdoctor[web] @ https://github.com/katagun/devdoctor/releases/download/v0.1.0/devdoctor-0.1.0-py3-none-any.whl'
 
 # Launch (opens a browser tab at a random free port)
 devdoctor serve
@@ -447,6 +446,7 @@ always wins.
 | `editor-extensions` | Installed VS Code, Cursor and Windsurf extensions; advice names the editor's uninstall command | reclaimable |
 | `codex-desktop-cache` (macOS) | GPU, HTTP, and code cache directories verified to rebuild in Codex desktop. Quit Codex before cleaning them. | reclaimable |
 | `codex-desktop-artifact-sessions` (macOS) | Local `artifact-sessions` directory, sized for advice only | dangerous |
+| `codex-cli-storage` | `computer-use`, `plugins`, `cache`, and `.tmp` under `CODEX_HOME` (default `~/.codex`), sized for advice only | dangerous |
 | `codex-runtimes-cache`, `exo-models` | Codex CLI downloaded runtimes, exo model weights | reclaimable |
 | `git-worktrees` | Linked worktrees whose branches are fully integrated (anything else: advice) | reclaimable |
 | `time-machine-local-snapshots` (macOS only) | Local snapshots; one all-but-newest bundle plus per-snapshot entries | reclaimable |
@@ -474,6 +474,20 @@ under `Default` in `~/Library/Application Support/Codex`. Codex desktop
 26.1120.50957 recreated files in all six after they were moved aside and the
 app was restarted in an isolated profile.
 
+The Codex CLI provider reports each of its four directories separately. The
+`.tmp` directory can contain bundled plugin data, marketplace files, and locks.
+Use `codex plugin remove` to uninstall an individual plugin.
+
+Use a repository build to check the Codex storage providers while they are
+listed under [Unreleased](../CHANGELOG.md#unreleased).
+
+```bash
+devdoctor providers
+devdoctor scan --provider codex-cli-storage --json
+# macOS
+devdoctor scan --provider codex-desktop-cache,codex-desktop-artifact-sessions --json
+```
+
 ## Platform notes
 
 - The Codex desktop, Time Machine snapshot, and Xcode providers need macOS.
@@ -487,8 +501,8 @@ app was restarted in an isolated profile.
 
 New coverage lands as a provider with a name, a family, a risk, and an
 availability check — see `src/devdoctor/providers/` and
-`src/devdoctor/data/paths.yaml`. When you add one, add its row to this
-table.
+`src/devdoctor/data/paths.yaml`. Add its row to this catalogue and the rendered
+HTML and rebuild the docs bundle. See the [contributor checks](../CONTRIBUTING.md#before-you-open-a-pull-request).
 
 ---
 File: docs/safety-model.md

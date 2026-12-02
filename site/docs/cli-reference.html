@@ -26,7 +26,7 @@ devdoctor scan --coverage            # also list what no provider accounts for</
 <p><code>--risk</code> accepts <code>safe</code>, <code>reclaimable</code>, <code>dangerous</code>, repeatable or comma-separated.</p>
 <p><code>--provider</code> is repeatable or comma-separated and decides what runs: the other providers are never started, so a scoped scan takes as long as its providers do. An unknown name is an error; <code>devdoctor providers</code> lists them.</p>
 <p><code>--older-than</code> takes whole hours, days, weeks, months (30 days) or years: <code>12h</code>, <code>90d</code>, <code>2w</code>, <code>6mo</code>, <code>1y</code>. Age is the newest modification of anything inside the entry, not of the directory itself, whose own timestamp does not move when a file deep inside changes. For a git worktree it is the last commit on its branch; for the Time Machine bundle, the youngest snapshot it deletes. Entries whose age is unknown are left out, because "old enough" has to be shown, not assumed. The table's <code>Age</code> column shows the same figure.</p>
-<p>Every unfiltered scan ends with a coverage line: how much of the used space on the volume holding your home directory the scan accounts for. A scan reports what its providers know about, which is rarely most of the disk, and the line says so instead of letting the total read as "that is all there is". <code>--coverage</code> goes further: it sizes the home directory outside every classified path and lists the ten largest directories no provider accounts for, three levels deep. It walks what the scan did not, so expect it to take longer than the scan itself. It needs an unfiltered scan. Paths macOS will not let the terminal read are counted and reported, not guessed at.</p>
+<p>Every unfiltered scan reports how much used space on the volume holding your home directory it accounts for. <code>--coverage</code> also sizes the home directory outside classified paths and lists up to ten unclassified directories. It starts three levels deep and drills down when a single child accounts for at least 80% of a row's bytes. It needs an unfiltered scan and reports how many paths could not be read.</p>
 <h3><code>scan --json</code> contract</h3>
 <table><tr><th>Key</th><th>Meaning</th></tr>
 <tr><td><code>schema_version</code>, <code>kind</code></td><td>Report format version and kind</td></tr>
@@ -73,7 +73,7 @@ devdoctor diff --to live             # last snapshot vs. current state</code></p
 devdoctor history 1                  # the newest run, entry by entry</code></pre>
 
 <h2><code>providers</code> — what is available here</h2>
-<p>Lists registered providers and whether each is available on this machine.</p>
+<p>Lists registered providers and whether each is available on this machine. See the <a href="providers.html">provider catalogue</a> for paths and cleanup actions.</p>
 
 <h2><code>serve</code> — local web UI</h2>
 <pre><code>devdoctor serve                         # needs the web extra; opens a browser tab

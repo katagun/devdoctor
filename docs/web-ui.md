@@ -6,8 +6,8 @@ machine: the server binds loopback and serves the SPA plus a JSON API.
 ## Launch
 
 ```bash
-# Install with the web extra (once)
-uv tool install '.[web]' --force
+# Install the GitHub release wheel with the web extra
+uv tool install 'devdoctor[web] @ https://github.com/katagun/devdoctor/releases/download/v0.1.0/devdoctor-0.1.0-py3-none-any.whl'
 
 # Launch (opens a browser tab at a random free port)
 devdoctor serve

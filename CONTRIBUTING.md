@@ -4,45 +4,47 @@ Thanks for helping improve DevDoctor — a local developer-workstation resource
 manager for macOS and Linux. This guide covers how to get set up, the checks
 your change needs to pass, and the conventions the project follows.
 
-> **Note on names:** the product is **DevDoctor**; the installable Python
-> package and CLI are still named `devdoctor` during the transition. You'll see
-> both in the tree — that's expected.
+The product is **DevDoctor**. The Python distribution and CLI are named
+`devdoctor` and are distributed through this repository and GitHub Releases.
 
 ## Getting set up
 
-DevDoctor uses [uv](https://docs.astral.sh/uv/) for the Python side and
-[Bun](https://bun.com/docs/installation) for the web UI. The web tests run
-vitest on Node, and need Node 22.22.2+ on 22.x, 24.15+ on 24.x, or 26+ (jsdom
-30); Node 24 is what CI uses.
+DevDoctor uses [uv](https://docs.astral.sh/uv/) for Python and
+[Bun](https://bun.com/docs/installation) for the web UI. Use Node 24 for web
+checks to match CI.
 
 ```bash
 # Python: install the project with dev + web extras into a managed venv
 uv sync --extra dev --extra web
 
 # Web UI (optional — only if you touch web/)
-cd web && bun ci
+(cd web && bun ci)
 ```
 
 Run the tool from the source tree:
 
 ```bash
-uv run devdoctor scan
-uv run devdoctor serve          # local web UI
+uv run --no-sync devdoctor scan
+uv run --no-sync devdoctor serve  # local web UI
 ```
 
 ## Before you open a pull request
 
-All of these run in CI and must pass. Run them locally first:
+Run these checks from the repository root before opening a pull request.
 
 ```bash
 # Python
 uv run --extra dev --extra web ruff check src tests      # lint
-uv run --extra dev --extra web ruff format src tests      # auto-format
+uv run --extra dev --extra web ruff format --check src tests
 uv run --extra dev --extra web mypy                        # types (strict)
 uv run --extra dev --extra web pytest                      # tests
 
+# Documentation bundle, also checked by pytest
+uv run --no-sync python scripts/build_llms_full.py --check
+
 # Web (only if you changed web/)
 cd web
+bun run lint
 bun run typecheck
 bun run test
 bun run build
@@ -50,8 +52,14 @@ bun run test:e2e   # builds, then runs Playwright against a hermetic `devdoctor 
 ```
 
 The end-to-end suite builds a throwaway home under the OS temp directory and
-starts the server there, so it never scans your real caches. It needs
-`uv sync --extra web` and, once, `bun run playwright install chromium`.
+starts the server with only the fixture environment and an isolated `PATH`.
+It needs the Python `web` extra and, once, `bun run playwright install chromium`.
+
+When adding or changing a provider, verify its availability with
+`devdoctor providers` and inspect `devdoctor scan --provider <id> --json`.
+Check the paths, risk, and typed actions. Update `docs/providers.md` and its
+rendered counterpart `site/docs/providers.html`, then regenerate the bundle
+with `uv run --no-sync python scripts/build_llms_full.py`.
 
 A pre-commit hook config is included; enable it with
 `uv run --extra dev pre-commit install` to catch lint/format issues before you

@@ -39,6 +39,7 @@ always wins.
 | `editor-extensions` | Installed VS Code, Cursor and Windsurf extensions; advice names the editor's uninstall command | reclaimable |
 | `codex-desktop-cache` (macOS) | GPU, HTTP, and code cache directories verified to rebuild in Codex desktop. Quit Codex before cleaning them. | reclaimable |
 | `codex-desktop-artifact-sessions` (macOS) | Local `artifact-sessions` directory, sized for advice only | dangerous |
+| `codex-cli-storage` | `computer-use`, `plugins`, `cache`, and `.tmp` under `CODEX_HOME` (default `~/.codex`), sized for advice only | dangerous |
 | `codex-runtimes-cache`, `exo-models` | Codex CLI downloaded runtimes, exo model weights | reclaimable |
 | `git-worktrees` | Linked worktrees whose branches are fully integrated (anything else: advice) | reclaimable |
 | `time-machine-local-snapshots` (macOS only) | Local snapshots; one all-but-newest bundle plus per-snapshot entries | reclaimable |
@@ -66,6 +67,20 @@ under `Default` in `~/Library/Application Support/Codex`. Codex desktop
 26.1120.50957 recreated files in all six after they were moved aside and the
 app was restarted in an isolated profile.
 
+The Codex CLI provider reports each of its four directories separately. The
+`.tmp` directory can contain bundled plugin data, marketplace files, and locks.
+Use `codex plugin remove` to uninstall an individual plugin.
+
+Use a repository build to check the Codex storage providers while they are
+listed under [Unreleased](../CHANGELOG.md#unreleased).
+
+```bash
+devdoctor providers
+devdoctor scan --provider codex-cli-storage --json
+# macOS
+devdoctor scan --provider codex-desktop-cache,codex-desktop-artifact-sessions --json
+```
+
 ## Platform notes
 
 - The Codex desktop, Time Machine snapshot, and Xcode providers need macOS.
@@ -79,5 +94,5 @@ app was restarted in an isolated profile.
 
 New coverage lands as a provider with a name, a family, a risk, and an
 availability check — see `src/devdoctor/providers/` and
-`src/devdoctor/data/paths.yaml`. When you add one, add its row to this
-table.
+`src/devdoctor/data/paths.yaml`. Add its row to this catalogue and the rendered
+HTML and rebuild the docs bundle. See the [contributor checks](../CONTRIBUTING.md#before-you-open-a-pull-request).

@@ -1,11 +1,15 @@
 # DevDoctor Roadmap
 
 DevDoctor is pre-1.0. The **CLI and local web UI are available from the
-repository**. This roadmap summarizes what's available and what's planned.
+repository and GitHub Releases**. This roadmap summarizes what's available
+and what's planned.
 The backlog lives in [GitHub Issues](https://github.com/katagun/devdoctor/issues).
 
 ## Recently shipped
 
+- **Codex desktop storage on macOS** — sizes local artifact sessions as advice
+  only and offers cleanup for six caches verified to rebuild on restart.
+  ([#186](https://github.com/katagun/devdoctor/pull/186))
 - **Agent and editor caches** — VS Code and Cursor extension downloads and
   logs, Cursor's staged updates, Codex CLI runtimes, and exo models. Installed
   extensions for VS Code, Cursor, and Windsurf come with uninstall guidance.
@@ -80,10 +84,10 @@ The backlog lives in [GitHub Issues](https://github.com/katagun/devdoctor/issues
 
 ## Next for disk coverage
 
-- **Remaining agent and editor storage** — measure the Codex app footprint and
-  additional CLI directories, Cursor's `Code Cache` and agent data, OpenCode
-  storage beyond its session database, and the other paths in the original
-  proposal. Use current measurements to prioritize the remaining paths.
+- **Remaining agent and editor storage** — measure Codex paths outside the
+  current providers, Cursor's `Code Cache` and agent data, OpenCode storage
+  beyond its session database, and the other paths in the original proposal.
+  Use current measurements to prioritize the remaining paths.
   ([#83](https://github.com/katagun/devdoctor/issues/83))
 - **Duplicate files** — advice only, with roughly 700 MB of duplicates on the
   reference machine. ([#90](https://github.com/katagun/devdoctor/issues/90))
@@ -92,7 +96,8 @@ The backlog lives in [GitHub Issues](https://github.com/katagun/devdoctor/issues
 
 - **Code-signing & notarization** for the macOS desktop build, so it installs
   cleanly past Gatekeeper. ([#6](https://github.com/katagun/devdoctor/issues/6))
-- **Claim the package name on PyPI** so the install path can't be hijacked.
+- **Choose a PyPI distribution name.** GitHub Releases remains the install
+  source while the `devdoctor` name is used by another PyPI project.
   ([#7](https://github.com/katagun/devdoctor/issues/7))
 
 ## Principles that won't change

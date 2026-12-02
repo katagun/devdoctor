@@ -8,6 +8,7 @@ export function diskProviderParam(
   const enabled = providers
     .filter((provider) => !disabled.has(provider.name))
     .map((provider) => provider.name);
+  if (enabled.length === providers.length) return undefined;
   return enabled.length ? enabled.join(",") : NOTHING_ENABLED_PROVIDER;
 }
 

@@ -32,6 +32,7 @@ from devdoctor.providers.time_machine import TimeMachineSnapshotsProvider
 from devdoctor.providers.tool_caches import (
     BunCacheProvider,
     CargoCacheProvider,
+    CodexCliStorageProvider,
     CondaCacheProvider,
     CondaEnvironmentsProvider,
     GoCachesProvider,
@@ -57,6 +58,7 @@ _CLASS_PROVIDERS: list[type[Provider]] = [
     CargoCacheProvider,
     CargoTargetsProvider,
     ClaudeCodeSessionsProvider,
+    CodexCliStorageProvider,
     CodexSessionsProvider,
     CondaCacheProvider,
     CondaEnvironmentsProvider,
