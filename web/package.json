@@ -29,7 +29,7 @@
     "react-dom": "^19.3.1",
     "react-is": "^19.3.1",
     "react-router-dom": "^7.18.3",
-    "recharts": "^2.12.7",
+    "recharts": "^3.10.1",
     "simple-icons": "^16.17.0"
   },
   "devDependencies": {
@@ -48,7 +48,7 @@
     "eslint": "^10.15.0",
     "eslint-plugin-react-hooks": "^7.1.1",
     "eslint-plugin-react-refresh": "^0.5.8",
-    "globals": "^15.15.0",
+    "globals": "^17.13.0",
     "jsdom": "^30.0.1",
     "openapi-typescript": "^7.0.0",
     "tailwindcss": "^4.3.5",
