@@ -21,7 +21,7 @@ import re
 import sqlite3
 import stat as stat_mod
 import time
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -175,14 +175,13 @@ def _real_dir(path: Path) -> bool:
         return False
 
 
-def _sqlite_family_bytes(db: Path) -> int:
-    """The database plus its -wal and -shm files, as allocated."""
-    total = 0
-    for candidate in (db, db.with_name(db.name + "-wal"), db.with_name(db.name + "-shm")):
-        st = _regular_file(candidate)
-        if st is not None:
-            total += allocated_bytes(st)
-    return total
+def _sqlite_files(db: Path, db_stat: os.stat_result) -> Iterator[tuple[Path, os.stat_result]]:
+    """The database and its regular -wal and -shm files with their stats."""
+    yield db, db_stat
+    for suffix in ("-wal", "-shm"):
+        sidecar = db.with_name(db.name + suffix)
+        if (sidecar_stat := _regular_file(sidecar)) is not None:
+            yield sidecar, sidecar_stat
 
 
 def _count_by_bucket(mtimes: Iterable[float], now: float) -> dict[tuple[int, int | None], int]:
@@ -222,14 +221,19 @@ class CodexSessionsProvider(Provider):
         entries: list[Entry] = []
         if _real_dir(sessions):
             entries.extend(bucket_entries(self, sessions, self._records(sessions), title="Codex"))
-        indexes = sorted(
-            p
-            for p in home.glob("*.sqlite")
-            if _regular_file(p) is not None
-            and (p.name.startswith("thread_history") or p.name.startswith("logs"))
-        )
+        indexes = {
+            db: db_stat
+            for db in sorted(home.glob("*.sqlite"))
+            if db.name.startswith(("thread_history", "logs"))
+            and (db_stat := _regular_file(db)) is not None
+        }
         if indexes:
-            size = sum(_sqlite_family_bytes(p) for p in indexes)
+            files = {
+                path: file_stat
+                for db, db_stat in indexes.items()
+                for path, file_stat in _sqlite_files(db, db_stat)
+            }
+            size = sum(allocated_bytes(st) for st in files.values())
             entries.append(
                 Entry(
                     provider=self.name,
@@ -237,7 +241,7 @@ class CodexSessionsProvider(Provider):
                     path=home,
                     label=f"Codex thread index and logs · {len(indexes)} databases",
                     size_bytes=size,
-                    mtime=max(p.lstat().st_mtime for p in indexes),
+                    mtime=max(st.st_mtime for st in indexes.values()),
                     risk=Risk.DANGEROUS,
                     recipe=[],
                     usage=DiskUsage(size, None),
@@ -248,6 +252,7 @@ class CodexSessionsProvider(Provider):
                             "After Codex prunes, VACUUM gives the space back."
                         ),
                     ),
+                    coverage_paths=tuple(files),
                     **_stat_kwargs(home),
                 )
             )
@@ -349,7 +354,7 @@ class OpenCodeSessionsProvider(Provider):
         st = _regular_file(db)
         if st is None:
             return []
-        size = _sqlite_family_bytes(db)
+        size = sum(allocated_bytes(file_stat) for _, file_stat in _sqlite_files(db, st))
         advice = self._advice(db)
         return [
             Entry(

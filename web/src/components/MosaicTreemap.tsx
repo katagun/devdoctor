@@ -1,6 +1,5 @@
 import { useNavigate } from "react-router-dom";
-import { ResponsiveContainer, Treemap } from "recharts";
-import type { TreemapNode } from "recharts/types/util/types";
+import { ResponsiveContainer, Treemap, type TreemapNode } from "recharts";
 import type { MosaicDatum, MosaicTone } from "@/lib/dashboard";
 import { humanBytes } from "@/lib/format";
 

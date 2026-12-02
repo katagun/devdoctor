@@ -445,12 +445,14 @@ always wins.
 | `rustup-toolchains`, `nvm-node-versions`, `pyenv-versions` | Installed toolchains and language versions, one entry each; advice names the tool's own uninstall command, since one may be in use and a bare delete leaves the tool's index stale | reclaimable |
 | `vagrant-boxes`, `steampipe-plugins`, `docling-cache` | Downloaded boxes and plugins (advice: `vagrant box prune`, `steampipe plugin uninstall`) and Docling models | reclaimable |
 | `editor-extensions` | Installed VS Code, Cursor and Windsurf extensions; advice names the editor's uninstall command | reclaimable |
+| `codex-desktop-cache` (macOS) | GPU, HTTP, and code cache directories verified to rebuild in Codex desktop. Quit Codex before cleaning them. | reclaimable |
+| `codex-desktop-artifact-sessions` (macOS) | Local `artifact-sessions` directory, sized for advice only | dangerous |
 | `codex-runtimes-cache`, `exo-models` | Codex CLI downloaded runtimes, exo model weights | reclaimable |
 | `git-worktrees` | Linked worktrees whose branches are fully integrated (anything else: advice) | reclaimable |
 | `time-machine-local-snapshots` (macOS only) | Local snapshots; one all-but-newest bundle plus per-snapshot entries | reclaimable |
 | `node-project-dependencies` | `node_modules` under common code roots | reclaimable |
 | `cargo-targets` | Cargo workspace `target/` build dirs | reclaimable |
-| `terraform-workspaces` | Per-workspace `.terraform` directories (re-created by `terraform init`); the scan measures the plugin copies a shared `TF_PLUGIN_CACHE_DIR` would collapse | reclaimable |
+| `terraform-workspaces` | The provider plugins and modules in each workspace's `.terraform` (re-downloaded by `terraform init`; the selected workspace and backend settings are left alone); the scan measures the plugin copies a shared `TF_PLUGIN_CACHE_DIR` would collapse | reclaimable |
 | `python-venvs` | Virtualenvs (rebuildable with `uv sync` / `pip install -r`) | reclaimable |
 | `tox-nox-environments` | Generated tox/nox test environments | safe |
 | `conda-environments` | Non-base Conda environments (may hold your work) | dangerous |
@@ -467,10 +469,14 @@ Project discovery (`node-project-dependencies`, `cargo-targets`,
 `terraform-workspaces`, `git-worktrees`, `android-project-builds`) is bounded to common code roots
 or the colon-separated paths in `DEVDOCTOR_PROJECT_ROOTS`.
 
+The Codex desktop cache list covers `GraphiteDawnCache` and five directories
+under `Default` in `~/Library/Application Support/Codex`. Codex desktop
+26.1120.50957 recreated files in all six after they were moved aside and the
+app was restarted in an isolated profile.
+
 ## Platform notes
 
-- `time-machine-local-snapshots` and `xcode-development-data` need macOS
-  (`tmutil`, Xcode paths). Everywhere else, providers run on macOS and Linux.
+- The Codex desktop, Time Machine snapshot, and Xcode providers need macOS.
 - Providers report *unavailability* instead of failing: a missing binary or a
   wrong platform shows up in `devdoctor providers` and in the report's
   `diagnostics`, never as a crash.
