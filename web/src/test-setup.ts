@@ -1,14 +1,8 @@
 import "@testing-library/jest-dom";
 
-// jsdom has no layout engine: it reports every element's offsetWidth/offsetHeight
-// as 0. @tanstack/react-virtual measures its scroll element and its rows through
-// those properties (getRect + measureElement both read offsetHeight), so without
-// a shim the virtualizer would size the viewport to 0 and render zero rows —
-// breaking every test that asserts CacheTable rows are on screen.
-//
-// This gives the scroll container (tagged data-virtual-scroll) a deterministic
-// viewport, and every other element a small non-zero size, so a representative
-// window of rows mounts under jsdom while real browsers keep measuring for real.
+// jsdom has no layout engine. The virtualizer reads client dimensions for the
+// viewport and offset dimensions for rows. Give the tagged scroll container
+// and its rows deterministic dimensions so a window of rows mounts in tests.
 const VIRTUAL_SCROLL_HEIGHT = 640;
 const VIRTUAL_SCROLL_WIDTH = 900;
 const DEFAULT_ELEMENT_HEIGHT = 40;
@@ -34,5 +28,21 @@ Object.defineProperty(HTMLElement.prototype, "offsetWidth", {
   get(this: HTMLElement) {
     if (this.hasAttribute("data-virtual-scroll")) return VIRTUAL_SCROLL_WIDTH;
     return styleLength(this, "width") ?? DEFAULT_ELEMENT_WIDTH;
+  },
+});
+
+Object.defineProperty(HTMLElement.prototype, "clientHeight", {
+  configurable: true,
+  get(this: HTMLElement) {
+    if (this.hasAttribute("data-virtual-scroll")) return VIRTUAL_SCROLL_HEIGHT;
+    return 0;
+  },
+});
+
+Object.defineProperty(HTMLElement.prototype, "clientWidth", {
+  configurable: true,
+  get(this: HTMLElement) {
+    if (this.hasAttribute("data-virtual-scroll")) return VIRTUAL_SCROLL_WIDTH;
+    return 0;
   },
 });
