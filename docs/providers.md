@@ -39,6 +39,7 @@ always wins.
 | `editor-extensions` | Installed VS Code, Cursor and Windsurf extensions; advice names the editor's uninstall command | reclaimable |
 | `codex-desktop-cache` (macOS) | GPU, HTTP, and code cache directories verified to rebuild in Codex desktop. Quit Codex before cleaning them. | reclaimable |
 | `codex-desktop-artifact-sessions` (macOS) | Local `artifact-sessions` directory, sized for advice only | dangerous |
+| `codex-desktop-update-staging` (macOS) | Sparkle's Codex update staging directory, sized for advice only | dangerous |
 | `codex-cli-storage` | `computer-use`, `plugins`, `cache`, and `.tmp` under `CODEX_HOME` (default `~/.codex`), sized for advice only | dangerous |
 | `codex-runtimes-cache`, `exo-models` | Codex CLI downloaded runtimes, exo model weights | reclaimable |
 | `git-worktrees` | Linked worktrees whose branches are fully integrated (anything else: advice) | reclaimable |
@@ -72,7 +73,8 @@ The Codex CLI provider reports each of its four directories separately. The
 `.tmp` directory can contain bundled plugin data, marketplace files, and locks.
 Use `codex plugin remove` to uninstall an individual plugin.
 
-The Codex storage providers are available from [v0.2.0](https://github.com/katagun/devdoctor/releases/tag/v0.2.0).
+The CLI storage, desktop cache, and artifact session providers are available
+from [v0.2.0](https://github.com/katagun/devdoctor/releases/tag/v0.2.0).
 
 ```bash
 devdoctor providers
@@ -80,6 +82,13 @@ devdoctor scan --provider codex-cli-storage --json
 # macOS
 devdoctor scan --provider codex-desktop-cache,codex-desktop-artifact-sessions --json
 ```
+
+Run `devdoctor scan --provider codex-desktop-update-staging --json` to measure
+`~/Library/Caches/com.openai.codex/org.sparkle-project.Sparkle/Installation`.
+The entry reports disk usage as advice only because Sparkle may be preparing an
+update. With Codex active, open its app menu in the macOS menu bar and choose
+**Check for Updates**. Follow the prompt when you are ready to install and
+restart. See [OpenAI's desktop update instructions](https://help.openai.com/en/articles/20001275-chatgpt-work-and-codex).
 
 Use `devdoctor scan --provider openclaw-gateway-logs --json` to check OpenClaw
 log usage. The provider looks in `logs/` under `OPENCLAW_STATE_DIR` or the

@@ -9,6 +9,12 @@ See [RELEASING.md](RELEASING.md) for the release process.
 
 ## [Unreleased]
 
+### Added
+
+- **Codex desktop update staging on macOS.** Scans report the Sparkle
+  installation footprint as advice only and point to **Check for Updates** in
+  the Codex app menu. ([#83](https://github.com/katagun/devdoctor/issues/83))
+
 ## [0.2.0] - 2026-12-02
 
 ### Added

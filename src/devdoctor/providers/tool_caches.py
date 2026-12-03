@@ -389,6 +389,40 @@ class CodexCliStorageProvider(Provider):
         return entries
 
 
+class CodexDesktopUpdateStagingProvider(Provider):
+    name = "codex-desktop-update-staging"
+    family = "desktop-apps"
+    description = "Codex desktop Sparkle update staging"
+    platforms = ("darwin",)
+    risk = Risk.DANGEROUS
+    details = (
+        "Sizes the Sparkle Installation directory under ~/Library/Caches/com.openai.codex "
+        "as advice only. Review updates from the Codex app menu."
+    )
+
+    def discover(self) -> list[Entry]:
+        staging = (
+            Path.home() / "Library/Caches/com.openai.codex/org.sparkle-project.Sparkle/Installation"
+        )
+        if not staging.is_dir():
+            return []
+        advice = AdviceAction(
+            "Sparkle stages Codex updates here. With Codex active, open its app menu "
+            "in the macOS menu bar and choose Check for Updates to review the update. "
+            "Follow the prompt when you are ready to install and restart."
+        )
+        entry = _path_entry(
+            self,
+            staging,
+            id_=str(staging),
+            label="Codex desktop update staging",
+            risk=self.risk,
+            actions=(advice,),
+            reclaimable=False,
+        )
+        return [entry] if entry is not None else []
+
+
 _OPENCLAW_SERVICE_LOG = re.compile(r"gateway(?:-[A-Za-z0-9_-]+)?(?:\.err)?\.log")
 _OPENCLAW_DATED_LOG = re.compile(
     r"openclaw(?:-[a-z0-9-]+)?-[0-9]{4}-[0-9]{2}-[0-9]{2}(?:\.[1-5])?\.log"
