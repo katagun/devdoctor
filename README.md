@@ -58,7 +58,8 @@ devdoctor providers                  # show registered providers and their avail
 
 From a repository checkout, run `uv run devdoctor scan --provider codex-cli-storage`
 to inspect Codex CLI storage. On macOS, `codex-desktop-cache` and
-`codex-desktop-artifact-sessions` report desktop storage. See the
+`codex-desktop-artifact-sessions` report desktop storage, and
+`codex-desktop-update-staging` reports staged updates as advice only. See the
 [provider catalogue](docs/providers.md) for the paths and cleanup behavior.
 
 ### What a cleanup run shows

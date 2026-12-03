@@ -31,6 +31,7 @@ def _payload(path: Path) -> None:
         ("editor-extensions", "desktop-apps", Risk.RECLAIMABLE),
         ("codex-desktop-cache", "desktop-apps", Risk.RECLAIMABLE),
         ("codex-desktop-artifact-sessions", "desktop-apps", Risk.DANGEROUS),
+        ("codex-desktop-update-staging", "desktop-apps", Risk.DANGEROUS),
         ("codex-cli-storage", "agents", Risk.DANGEROUS),
         ("codex-runtimes-cache", "agents", Risk.RECLAIMABLE),
         ("exo-models", "local-ai", Risk.RECLAIMABLE),
@@ -122,6 +123,41 @@ def test_codex_desktop_offers_only_verified_cache_paths(tmp_path: Path, monkeypa
     [advice] = entry.cleanup_actions()
     assert isinstance(advice, AdviceAction)
     assert "artifact sessions" in advice.message
+
+
+@pytest.mark.parametrize("symlinked", [False, True])
+def test_codex_desktop_update_staging_is_advice_only(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, symlinked: bool
+) -> None:
+    home = tmp_path / "home"
+    monkeypatch.setenv("HOME", str(home))
+    caches = home / "Library" / "Caches"
+    sparkle = caches / "com.openai.codex" / "org.sparkle-project.Sparkle"
+    staging = sparkle / "Installation"
+    _payload(sparkle / "Launcher")
+    _payload(sparkle / "Downloads")
+    _payload(caches / "com.example.app" / "org.sparkle-project.Sparkle" / "Installation")
+
+    provider = _provider("codex-desktop-update-staging")
+    assert provider.platforms == ("darwin",)
+    assert provider.discover() == []
+
+    if symlinked:
+        target = tmp_path / "staged update"
+        _payload(target / "payload" / "Codex.app")
+        staging.symlink_to(target, target_is_directory=True)
+    else:
+        _payload(staging / "payload" / "Codex.app")
+
+    [entry] = provider.discover()
+    assert entry.path == staging
+    assert entry.footprint_bytes == 512
+    assert entry.reclaimable_bytes is None
+    assert entry.recipe == []
+    [advice] = entry.cleanup_actions()
+    assert isinstance(advice, AdviceAction)
+    assert "app menu" in advice.message
+    assert "Check for Updates" in advice.message
 
 
 @pytest.mark.parametrize("configured", [False, True])
