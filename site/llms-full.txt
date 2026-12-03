@@ -446,6 +446,7 @@ always wins.
 | `editor-extensions` | Installed VS Code, Cursor and Windsurf extensions; advice names the editor's uninstall command | reclaimable |
 | `codex-desktop-cache` (macOS) | GPU, HTTP, and code cache directories verified to rebuild in Codex desktop. Quit Codex before cleaning them. | reclaimable |
 | `codex-desktop-artifact-sessions` (macOS) | Local `artifact-sessions` directory, sized for advice only | dangerous |
+| `codex-desktop-component-data` (macOS) | `component_crx_cache` and `CertificateRevocation` in the Codex application support profile, each sized for advice only | dangerous |
 | `codex-desktop-update-staging` (macOS) | Sparkle's Codex update staging directory, sized for advice only | dangerous |
 | `codex-cli-storage` | `computer-use`, `plugins`, `cache`, and `.tmp` under `CODEX_HOME` (default `~/.codex`), sized for advice only | dangerous |
 | `codex-runtimes-cache`, `exo-models` | Codex CLI downloaded runtimes, exo model weights | reclaimable |
@@ -472,22 +473,28 @@ Project discovery (`node-project-dependencies`, `cargo-targets`,
 or the colon-separated paths in `DEVDOCTOR_PROJECT_ROOTS`.
 
 The Codex desktop cache list covers `GraphiteDawnCache` and five directories
-under `Default` in `~/Library/Application Support/Codex`. Codex desktop
-26.1120.50957 recreated files in all six after they were moved aside and the
-app was restarted in an isolated profile.
+under `Default` in `~/Library/Application Support/Codex`, plus `Cache` and
+`Code Cache` in `~/Library/Caches/Codex/Default`. Codex desktop
+26.1120.50957 recreated files in these directories after they were moved aside
+and the app was restarted in an isolated profile.
+
+`codex-desktop-component-data` reports `component_crx_cache` and
+`CertificateRevocation` under `~/Library/Application Support/Codex` separately.
+Leave both directories for Codex to manage.
 
 The Codex CLI provider reports each of its four directories separately. The
 `.tmp` directory can contain bundled plugin data, marketplace files, and locks.
 Use `codex plugin remove` to uninstall an individual plugin.
 
-The CLI storage, desktop cache, and artifact session providers are available
-from [v0.2.0](https://github.com/katagun/devdoctor/releases/tag/v0.2.0).
+[v0.2.0](https://github.com/katagun/devdoctor/releases/tag/v0.2.0) introduced
+the CLI storage, desktop cache, and artifact session providers.
 
 ```bash
 devdoctor providers
 devdoctor scan --provider codex-cli-storage --json
 # macOS
 devdoctor scan --provider codex-desktop-cache,codex-desktop-artifact-sessions --json
+devdoctor scan --provider codex-desktop-component-data --json
 ```
 
 Run `devdoctor scan --provider codex-desktop-update-staging --json` to measure

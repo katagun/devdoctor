@@ -634,6 +634,8 @@
     - ~/Library/Application Support/Codex/Default/GPUCache
     - ~/Library/Application Support/Codex/Default/DawnGraphiteCache
     - ~/Library/Application Support/Codex/Default/DawnWebGPUCache
+    - ~/Library/Caches/Codex/Default/Cache
+    - ~/Library/Caches/Codex/Default/Code Cache
   recipe: "rm -rf {path}"
 
 - name: codex-desktop-artifact-sessions

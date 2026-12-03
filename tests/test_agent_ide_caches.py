@@ -31,6 +31,7 @@ def _payload(path: Path) -> None:
         ("editor-extensions", "desktop-apps", Risk.RECLAIMABLE),
         ("codex-desktop-cache", "desktop-apps", Risk.RECLAIMABLE),
         ("codex-desktop-artifact-sessions", "desktop-apps", Risk.DANGEROUS),
+        ("codex-desktop-component-data", "desktop-apps", Risk.DANGEROUS),
         ("codex-desktop-update-staging", "desktop-apps", Risk.DANGEROUS),
         ("codex-cli-storage", "agents", Risk.DANGEROUS),
         ("codex-runtimes-cache", "agents", Risk.RECLAIMABLE),
@@ -90,6 +91,7 @@ def test_codex_desktop_offers_only_verified_cache_paths(tmp_path: Path, monkeypa
     home = tmp_path / "home"
     monkeypatch.setenv("HOME", str(home))
     codex = home / "Library" / "Application Support" / "Codex"
+    codex_caches = home / "Library" / "Caches" / "Codex"
     caches = {
         codex / "GraphiteDawnCache",
         codex / "Default" / "Cache",
@@ -97,15 +99,20 @@ def test_codex_desktop_offers_only_verified_cache_paths(tmp_path: Path, monkeypa
         codex / "Default" / "GPUCache",
         codex / "Default" / "DawnGraphiteCache",
         codex / "Default" / "DawnWebGPUCache",
+        codex_caches / "Default" / "Cache",
+        codex_caches / "Default" / "Code Cache",
     }
     artifacts = codex / "artifact-sessions"
     for path in caches | {
         artifacts,
         codex / "component_crx_cache",
+        codex / "CertificateRevocation",
         codex / "Cache",
         codex / "Default" / "Local Storage",
         codex / "Default" / "IndexedDB",
-        home / "Library" / "Caches" / "Codex",
+        codex_caches,
+        codex_caches / "Cache",
+        codex_caches / "Default" / "Partitions" / "other" / "Code Cache",
     }:
         _payload(path)
 
@@ -123,6 +130,43 @@ def test_codex_desktop_offers_only_verified_cache_paths(tmp_path: Path, monkeypa
     [advice] = entry.cleanup_actions()
     assert isinstance(advice, AdviceAction)
     assert "artifact sessions" in advice.message
+
+
+@pytest.mark.parametrize("symlinked", [False, True])
+def test_codex_desktop_component_and_certificate_data_are_advice_only(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, symlinked: bool
+) -> None:
+    home = tmp_path / "home"
+    monkeypatch.setenv("HOME", str(home))
+    profile = home / "Library" / "Application Support" / "Codex"
+    components = profile / "component_crx_cache"
+    certificates = profile / "CertificateRevocation"
+    _payload(profile / "extensions_crx_cache")
+    _payload(profile / "Default" / "CertificateRevocation")
+
+    provider = _provider("codex-desktop-component-data")
+    assert provider.platforms == ("darwin",)
+    assert provider.discover() == []
+
+    _payload(components)
+    if symlinked:
+        target = tmp_path / "certificate data"
+        _payload(target)
+        certificates.symlink_to(target, target_is_directory=True)
+    else:
+        _payload(certificates)
+
+    entries = {entry.path: entry for entry in provider.discover()}
+    assert entries.keys() == {components, certificates}
+    for path, purpose in ((components, "downloaded components"), (certificates, "revocation data")):
+        entry = entries[path]
+        assert entry.footprint_bytes == 512
+        assert entry.reclaimable_bytes is None
+        assert entry.risk is Risk.DANGEROUS
+        assert entry.recipe == []
+        [advice] = entry.cleanup_actions()
+        assert isinstance(advice, AdviceAction)
+        assert purpose in advice.message
 
 
 @pytest.mark.parametrize("symlinked", [False, True])

@@ -389,6 +389,41 @@ class CodexCliStorageProvider(Provider):
         return entries
 
 
+class CodexDesktopComponentDataProvider(Provider):
+    name = "codex-desktop-component-data"
+    family = "desktop-apps"
+    description = "Codex desktop component and certificate revocation data"
+    platforms = ("darwin",)
+    risk = Risk.DANGEROUS
+    details = (
+        "Sizes component_crx_cache and CertificateRevocation under "
+        "~/Library/Application Support/Codex as advice only."
+    )
+
+    def discover(self) -> list[Entry]:
+        profile = Path.home() / "Library/Application Support/Codex"
+        advice = {
+            profile / "component_crx_cache": "Let Codex manage its downloaded components.",
+            profile / "CertificateRevocation": "Let Codex manage its certificate revocation data.",
+        }
+        paths = [path for path in advice if path.is_dir()]
+        entries: list[Entry] = []
+        for path, sizing in zip(paths, size_many(paths), strict=True):
+            entry = _path_entry(
+                self,
+                path,
+                id_=str(path),
+                label=str(path),
+                risk=self.risk,
+                actions=(AdviceAction(advice[path]),),
+                reclaimable=False,
+                sizing=sizing,
+            )
+            if entry is not None:
+                entries.append(entry)
+        return entries
+
+
 class CodexDesktopUpdateStagingProvider(Provider):
     name = "codex-desktop-update-staging"
     family = "desktop-apps"
