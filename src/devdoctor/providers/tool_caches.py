@@ -461,6 +461,43 @@ class CodexDesktopUpdateStagingProvider(Provider):
         return [entry] if entry is not None else []
 
 
+class ExoEventLogProvider(Provider):
+    name = "exo-event-log"
+    family = "local-ai"
+    description = "exo event-log storage"
+    platforms = ("darwin", "linux")
+    risk = Risk.DANGEROUS
+    details = (
+        "Sizes the event_log directory under EXO_HOME or exo's platform data directory. "
+        "Leave the event logs for exo to manage."
+    )
+
+    def discover(self) -> list[Entry]:
+        home = Path.home()
+        exo_home = os.environ.get("EXO_HOME")
+        if exo_home is not None:
+            data_home = home / exo_home
+        elif sys.platform == "linux":
+            xdg_data_home = os.environ.get("XDG_DATA_HOME", str(home / ".local/share"))
+            data_home = Path(xdg_data_home) / "exo"
+        else:
+            data_home = home / ".exo"
+
+        event_log = (data_home / "event_log").absolute()
+        if not event_log.is_dir():
+            return []
+        entry = _path_entry(
+            self,
+            event_log,
+            id_=str(event_log),
+            label="exo event log",
+            risk=self.risk,
+            actions=(AdviceAction("Leave these event logs for exo to manage."),),
+            reclaimable=False,
+        )
+        return [entry] if entry is not None else []
+
+
 _OPENCLAW_SERVICE_LOG = re.compile(r"gateway(?:-[A-Za-z0-9_-]+)?(?:\.err)?\.log")
 _OPENCLAW_DATED_LOG = re.compile(
     r"openclaw(?:-[a-z0-9-]+)?-[0-9]{4}-[0-9]{2}-[0-9]{2}(?:\.[1-5])?\.log"

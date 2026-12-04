@@ -43,6 +43,7 @@ always wins.
 | `codex-desktop-update-staging` (macOS) | Sparkle's Codex update staging directory, sized for advice only | dangerous |
 | `codex-cli-storage` | `computer-use`, `plugins`, `cache`, and `.tmp` under `CODEX_HOME` (default `~/.codex`), sized for advice only | dangerous |
 | `codex-runtimes-cache`, `exo-models` | Codex CLI downloaded runtimes, exo model weights | reclaimable |
+| `exo-event-log` | exo's `event_log` directory on macOS and Linux, sized as one advice-only entry | dangerous |
 | `git-worktrees` | Linked worktrees whose branches are fully integrated (anything else: advice) | reclaimable |
 | `time-machine-local-snapshots` (macOS only) | Local snapshots; one all-but-newest bundle plus per-snapshot entries | reclaimable |
 | `node-project-dependencies` | `node_modules` under common code roots | reclaimable |
@@ -109,6 +110,20 @@ standard state and profile directories under `OPENCLAW_HOME` or your home.
 On macOS it also checks `~/Library/Logs/openclaw`. Gateway stdout and stderr
 can stay open for writes. OpenClaw manages size-based rotation for its
 structured logs. See [OpenClaw logging](https://docs.openclaw.ai/logging).
+
+## Check exo event logs
+
+Run `devdoctor scan --provider exo-event-log --json` to measure exo's
+`event_log` directory as one advice-only entry. Leave the logs for exo
+to manage.
+
+- If `EXO_HOME` is set, use `$EXO_HOME/event_log`. Relative `EXO_HOME`
+  values are interpreted from your home directory.
+- On macOS, the default is `~/.exo/event_log`.
+- On Linux, the default is `~/.local/share/exo/event_log`. If
+  `XDG_DATA_HOME` is set, use `$XDG_DATA_HOME/exo/event_log`.
+
+See [exo's data paths](https://github.com/exo-explore/exo/blob/main/src/exo/shared/constants.py).
 
 ## Platform notes
 

@@ -1,7 +1,8 @@
-"""AI agent and IDE caches (#83): downloads and logs are safe, extensions are advice."""
+"""AI agent and IDE storage coverage (#83)."""
 
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 
 import pytest
@@ -35,6 +36,7 @@ def _payload(path: Path) -> None:
         ("codex-desktop-update-staging", "desktop-apps", Risk.DANGEROUS),
         ("codex-cli-storage", "agents", Risk.DANGEROUS),
         ("codex-runtimes-cache", "agents", Risk.RECLAIMABLE),
+        ("exo-event-log", "local-ai", Risk.DANGEROUS),
         ("exo-models", "local-ai", Risk.RECLAIMABLE),
     ],
 )
@@ -85,6 +87,66 @@ def test_installed_editor_extensions_are_advice_per_editor(
         assert entry.reclaimable_bytes is None
         assert all(isinstance(action, AdviceAction) for action in entry.actions)
         assert "--uninstall-extension" in " ".join(a.message for a in entry.actions)
+
+
+@pytest.mark.parametrize(
+    ("platform", "exo_home", "xdg_override", "expected_base"),
+    [
+        ("darwin", None, False, "home/.exo"),
+        ("darwin", None, True, "home/.exo"),
+        ("darwin", "custom exo", True, "home/custom exo"),
+        ("linux", None, False, "home/.local/share/exo"),
+        ("linux", None, True, "xdg/exo"),
+        ("linux", "absolute", True, "custom exo"),
+    ],
+)
+def test_exo_event_log_is_advice_only_at_the_active_data_path(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    platform: str,
+    exo_home: str | None,
+    xdg_override: bool,
+    expected_base: str,
+) -> None:
+    home = tmp_path / "home"
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.delenv("EXO_HOME", raising=False)
+    monkeypatch.delenv("XDG_DATA_HOME", raising=False)
+    if exo_home is not None:
+        monkeypatch.setenv(
+            "EXO_HOME", str(tmp_path / "custom exo") if exo_home == "absolute" else exo_home
+        )
+    if xdg_override:
+        monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "xdg"))
+
+    base = tmp_path / expected_base
+    event_log = base / "event_log"
+    for other_base in {home / ".exo", home / ".local/share/exo", tmp_path / "xdg/exo"} - {base}:
+        _payload(other_base / "event_log")
+    _payload(base / "exo_log")
+    _payload(base / "models")
+
+    provider = _provider("exo-event-log")
+    assert provider.platforms == ("darwin", "linux")
+    with monkeypatch.context() as platform_env:
+        platform_env.setattr(sys, "platform", platform)
+        assert provider.available()
+        assert provider.discover() == []
+        event_log.write_bytes(b"not a directory")
+        assert provider.discover() == []
+        event_log.unlink()
+        _payload(event_log / "master")
+        _payload(event_log / "api")
+        [entry] = provider.discover()
+
+    assert entry.path == event_log
+    assert entry.footprint_bytes == 1024
+    assert entry.reclaimable_bytes is None
+    assert entry.risk is Risk.DANGEROUS
+    assert entry.recipe == []
+    [advice] = entry.cleanup_actions()
+    assert isinstance(advice, AdviceAction)
+    assert "for exo to manage" in advice.message
 
 
 def test_codex_desktop_offers_only_verified_cache_paths(tmp_path: Path, monkeypatch) -> None:
