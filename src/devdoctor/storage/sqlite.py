@@ -292,6 +292,10 @@ class SQLiteStorage:
                 ("disk-summary", summary.scanned_at, payload_json),
             )
 
+    def clear_disk_dashboard_summary(self) -> None:
+        with self._connect() as conn:
+            conn.execute("DELETE FROM dashboard_cache WHERE key = ?", ("disk-summary",))
+
     def load_disk_dashboard_summary(self) -> DiskDashboardSummary | None:
         with self._connect() as conn:
             row = conn.execute(

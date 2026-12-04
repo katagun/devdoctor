@@ -59,6 +59,28 @@ test("selecting one row reads 'clean up 1 item' and the review step runs nothing
   expect(fs.existsSync(nodeModulesPath())).toBe(true);
 });
 
+test("expanded below-cutoff rows can be selected for cleanup review", async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem("devdoctor.settings.v1", JSON.stringify({ minSizeBytes: 10_000_000 }));
+  });
+  await page.goto(`/disk?provider=${CACHE_LABEL}`);
+  const smallItems = page.getByRole("button", { name: /^\+1 under / });
+  const checkbox = page.getByRole("checkbox", { name: new RegExp(`^select ${CACHE_LABEL} `) });
+  await smallItems.click();
+  await checkbox.check();
+  await expect(page.getByText(/^1 selected/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "clean up 1 item" })).toBeEnabled();
+
+  await smallItems.click();
+  await expect(checkbox).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "clean up", exact: true })).toBeDisabled();
+  await smallItems.click();
+  await expect(checkbox).toBeChecked();
+  await page.getByRole("button", { name: "clean up 1 item" }).click();
+  await expect(page.getByRole("button", { name: "Close cleanup wizard" })).toBeVisible();
+  expect(fs.existsSync(cachePath())).toBe(true);
+});
+
 test("the age chips hide fresh rows without another scan, and the scan states its coverage", async ({
   page,
 }) => {

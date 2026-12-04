@@ -18,6 +18,7 @@ from devdoctor.config import load_app_settings
 from devdoctor.logging_config import configure_logging
 from devdoctor.ports import Shell
 from devdoctor.storage import build_storage
+from devdoctor.web.disk_dashboard_cache import DiskDashboardCache
 from devdoctor.web.middleware import HostHeaderMiddleware
 from devdoctor.web.routes_clean import router as clean_router
 from devdoctor.web.routes_dashboard import router as dashboard_router
@@ -97,6 +98,7 @@ def build_app(
     app.state.shell = shell
     app.state.app_settings = load_app_settings()
     app.state.storage = build_storage(app.state.app_settings)
+    app.state.disk_dashboard_cache = DiskDashboardCache()
 
     # Single-slot registry for the active cleanup job.
     app.state.runner_registry = RunnerRegistry()
