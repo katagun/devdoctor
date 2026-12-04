@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "devdoctor"
-version = "0.2.0"
+version = "0.3.0"
 description = "Repeatable disk-cache analyzer and interactive cleanup for macOS and Linux"
 readme = "README.md"
 license = { text = "MIT" }
