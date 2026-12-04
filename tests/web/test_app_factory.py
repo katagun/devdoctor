@@ -3,6 +3,7 @@ from pathlib import Path
 from starlette.testclient import TestClient
 
 from devdoctor import __version__
+from devdoctor.web import app as web_app
 from devdoctor.web.app import build_app
 from tests.conftest import FakeShell
 
@@ -51,6 +52,30 @@ def test_health_route_supports_desktop_readiness(tmp_path: Path):
     r = client.get("/api/health", headers={"Host": "testserver"})
     assert r.status_code == 200
     assert r.json() == {"ok": True, "app": "DevDoctor", "version": __version__}
+
+
+def test_app_disables_fastapi_telemetry_even_with_exporter_opt_in(tmp_path: Path, monkeypatch):
+    (tmp_path / "index.html").write_text("<!doctype html><title>x</title>")
+    fastapi = web_app.FastAPI
+    options = {}
+
+    def capture_fastapi(**kwargs):
+        options.update(kwargs)
+        return fastapi(**kwargs)
+
+    monkeypatch.setenv("FASTAPI_OTEL_AUTO_CONFIGURE", "true")
+    monkeypatch.setattr(web_app, "FastAPI", capture_fastapi)
+    app = build_app(FakeShell(), allowed_hosts={"testserver"}, static_dir=tmp_path)
+
+    assert options["telemetry"] == {
+        "tracing": False,
+        "metrics": False,
+        "logs": False,
+        "operation_spans": False,
+        "auto_configure": False,
+    }
+    with TestClient(app) as client:
+        assert client.get("/api/health").status_code == 200
 
 
 def test_unknown_api_route_is_404_not_spa(tmp_path: Path):

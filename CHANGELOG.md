@@ -25,6 +25,8 @@ See [RELEASING.md](RELEASING.md) for the release process.
   selection. ([#200](https://github.com/katagun/devdoctor/pull/200))
 - Web cleanup clears the saved Dashboard summary. An overlapping scan
   cannot restore the stale summary. ([#200](https://github.com/katagun/devdoctor/pull/200))
+- Fresh web installs work with newer FastAPI and OpenTelemetry versions.
+  The app explicitly disables FastAPI's native telemetry.
 
 ## [0.3.0] - 2026-12-04
 
