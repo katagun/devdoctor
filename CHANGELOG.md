@@ -9,6 +9,25 @@ See [RELEASING.md](RELEASING.md) for the release process.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-04
+
+### Added
+
+- **Coverage details on the Disk page.** An on-demand, read-only scan lists
+  the largest unclassified directories and shows skipped or unreadable paths
+  separately. ([#202](https://github.com/katagun/devdoctor/pull/202))
+- **View advice.** Advice-only Disk rows open their full guidance directly and
+  stay out of cleanup selection. ([#201](https://github.com/katagun/devdoctor/pull/201))
+
+### Fixed
+
+- Expanded rows below the Disk page's size cutoff now count toward cleanup
+  selection. ([#200](https://github.com/katagun/devdoctor/pull/200))
+- Web cleanup clears the saved Dashboard summary. An overlapping scan
+  cannot restore the stale summary. ([#200](https://github.com/katagun/devdoctor/pull/200))
+- Fresh web installs work with newer FastAPI and OpenTelemetry versions.
+  The app explicitly disables FastAPI's native telemetry.
+
 ## [0.3.0] - 2026-12-04
 
 ### Added
@@ -530,7 +549,8 @@ See [RELEASING.md](RELEASING.md) for the release process.
 - **Supply-chain hardening** — third-party GitHub Actions are pinned to commit
   SHAs, and CodeQL plus Dependabot keep code and dependencies under watch.
 
-[Unreleased]: https://github.com/katagun/devdoctor/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/katagun/devdoctor/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/katagun/devdoctor/releases/tag/v0.4.0
 [0.3.0]: https://github.com/katagun/devdoctor/releases/tag/v0.3.0
 [0.2.0]: https://github.com/katagun/devdoctor/releases/tag/v0.2.0
 [0.1.0]: https://github.com/katagun/devdoctor/releases/tag/v0.1.0

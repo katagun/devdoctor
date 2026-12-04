@@ -93,7 +93,19 @@ def build_app(
     # uvicorn's own logging config. DEVDOCTOR_VERBOSE=1 raises us to DEBUG.
     configure_logging(_env_flag("DEVDOCTOR_VERBOSE"))
 
-    app = FastAPI(title="DevDoctor", version=__version__)
+    # DevDoctor is local-only. Newer FastAPI versions enable native telemetry
+    # when providers are available, and can read exporter settings from the environment.
+    app = FastAPI(
+        title="DevDoctor",
+        version=__version__,
+        telemetry={
+            "tracing": False,
+            "metrics": False,
+            "logs": False,
+            "operation_spans": False,
+            "auto_configure": False,
+        },
+    )
     app.add_middleware(HostHeaderMiddleware, allowed_hosts=allowed_hosts)
     app.state.shell = shell
     app.state.app_settings = load_app_settings()
