@@ -2,7 +2,12 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiFetch } from "@/api";
 import type { CacheTableRow } from "@/components/CacheTable";
 import { removalsSince } from "@/lib/cleanupRemovals";
+import { parseRecipeHint } from "@/lib/format";
 import { applyRemovals, type ScanCoverage, type ScanResult } from "@/lib/scanRows";
+
+type ScanCleanupAction =
+  | { kind: "advice"; message: string }
+  | { kind: "command" | "delete_path" };
 
 interface ScanResponseEntry {
   id: string;
@@ -16,6 +21,7 @@ interface ScanResponseEntry {
   mtime: number | null;
   risk: "safe" | "reclaimable" | "dangerous";
   recipe: string[];
+  actions?: ScanCleanupAction[];
   covers?: string[];
   owner?: string | null;
   group?: string | null;
@@ -110,6 +116,7 @@ export function useScan(params: UseScanOptions = {}) {
           risk: e.risk,
           mtime: e.mtime,
           recipeHint: recipeHint(e.recipe),
+          advice: adviceOnlyMessages(e),
           owner: e.owner ?? null,
           group: e.group ?? null,
           perms: e.perms ?? null,
@@ -140,6 +147,20 @@ function toCoverage(raw: ScanResponseCoverage | null | undefined): ScanCoverage 
     classifiedBytes: raw.classified_bytes,
     ratio: raw.ratio,
   };
+}
+
+function adviceOnlyMessages(entry: ScanResponseEntry): string[] | undefined {
+  if (entry.actions?.length) {
+    return entry.actions.every((action) => action.kind === "advice")
+      ? entry.actions.map((action) => action.message)
+      : undefined;
+  }
+  // Legacy entries can carry advice in the recipe alone.
+  const hints = entry.recipe.map(parseRecipeHint);
+  if (hints.length > 0 && hints.every((hint) => hint.kind === "advice")) {
+    return hints.map((hint) => hint.text);
+  }
+  return undefined;
 }
 
 /** The first recipe line, with a count when a command has siblings (an age

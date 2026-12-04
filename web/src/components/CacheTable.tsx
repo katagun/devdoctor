@@ -2,6 +2,7 @@ import { memo, useMemo, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { ChevronDown, ChevronUp } from "lucide-react";
 import { NavIcon } from "@/components/NavIcon";
+import { AdviceDialog } from "./AdviceDialog";
 import { Checkbox } from "./Checkbox";
 import { RiskBadge } from "./RiskBadge";
 import { ProviderIcon } from "./ProviderIcon";
@@ -21,6 +22,8 @@ export interface CacheTableRow {
   risk: RiskValue;
   mtime: number | null;
   recipeHint: string;
+  /** The full guidance when this row has only advisory actions. */
+  advice?: string[];
   owner: string | null;
   group: string | null;
   perms: string | null;
@@ -107,6 +110,7 @@ export function CacheTable({
     key: "size",
     dir: "desc",
   });
+  const [adviceRow, setAdviceRow] = useState<CacheTableRow | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
 
   const visibleColumns: ColumnDef[] = useMemo(
@@ -204,11 +208,13 @@ export function CacheTable({
               visibleColumns={visibleColumns}
               gridTemplate={gridTemplate}
               onToggle={onToggle}
+              onViewAdvice={setAdviceRow}
               measureRef={rowVirtualizer.measureElement}
             />
           );
         })}
       </div>
+      {adviceRow && <AdviceDialog row={adviceRow} onClose={() => setAdviceRow(null)} />}
     </div>
   );
 }
@@ -227,6 +233,7 @@ const CacheRow = memo(function CacheRow({
   visibleColumns,
   gridTemplate,
   onToggle,
+  onViewAdvice,
   measureRef,
 }: {
   index: number;
@@ -237,6 +244,7 @@ const CacheRow = memo(function CacheRow({
   visibleColumns: ColumnDef[];
   gridTemplate: string;
   onToggle: (id: string, next: boolean) => void;
+  onViewAdvice: (row: CacheTableRow) => void;
   measureRef: (node: Element | null) => void;
 }) {
   const rowPad = density === "dense" ? "py-[3px]" : "py-[7px]";
@@ -254,14 +262,33 @@ const CacheRow = memo(function CacheRow({
         transform: `translateY(${start}px)`,
       }}
     >
-      <Checkbox
-        checked={isSelected}
-        onChange={(next) => onToggle(row.id, next)}
-        label={`select ${row.provider} ${row.label}`}
-      />
-      {visibleColumns.map((col) => (
-        <Cell key={col.id} col={col} row={row} density={density} />
-      ))}
+      {row.advice ? (
+        <div />
+      ) : (
+        <Checkbox
+          checked={isSelected}
+          onChange={(next) => onToggle(row.id, next)}
+          label={`select ${row.provider} ${row.label}`}
+        />
+      )}
+      {visibleColumns.map((col) =>
+        col.id === "provider" && row.advice ? (
+          <div key={col.id} className="flex min-w-0 items-center justify-between gap-2">
+            <Cell col={col} row={row} density={density} />
+            <button
+              type="button"
+              aria-haspopup="dialog"
+              aria-label={`View advice for ${row.provider} ${row.label}`}
+              onClick={() => onViewAdvice(row)}
+              className="shrink-0 whitespace-nowrap rounded border border-border px-2 py-0.5 text-[10px] text-text-accent hover:border-border-strong hover:bg-bg-elev-2"
+            >
+              View advice
+            </button>
+          </div>
+        ) : (
+          <Cell key={col.id} col={col} row={row} density={density} />
+        ),
+      )}
     </div>
   );
 });
