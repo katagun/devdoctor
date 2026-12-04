@@ -83,6 +83,21 @@ class SnapshotMeta(BaseModel):
     unknown_reclaimable_entries: int = 0
 
 
+class UnclassifiedPathInfo(BaseModel):
+    path: str
+    bytes: int
+    files_only: bool
+
+
+class DiskCoverageInfo(BaseModel):
+    used_bytes: int
+    classified_bytes: int
+    ratio: float | None
+    unclassified: list[UnclassifiedPathInfo]
+    skipped: int
+    skipped_paths: list[str]
+
+
 class DiskDashboardEntryInfo(BaseModel):
     id: str
     provider: str

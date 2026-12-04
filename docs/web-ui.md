@@ -26,6 +26,10 @@ devdoctor serve --port 8731 --no-browser
   `scan --older-than`, entries of unknown age left out) narrow the rows already
   loaded without another scan, and the totals row states how much of the
   volume's used space an unfiltered scan accounts for.
+  Choose **Coverage details** to run a read-only scan with all available
+  providers and see the largest unclassified directories in your home folder.
+  The report shows skipped or unreadable paths separately, with a count and
+  up to ten examples.
 - **Memory** — RAM pressure state plus top live consumers by real RSS, with
   safe fixes (quit the app, stop the container) instead of raw `kill`.
 - **Cleanup wizard** — the plan, per-entry prompts, and live output,
@@ -41,6 +45,7 @@ Disk:
 
 - `GET /api/health` — liveness probe (the desktop shell waits on this).
 - `GET /api/scan` and `GET /api/disk/scan` — run a scan, JSON report.
+- `GET /api/disk/coverage` — unclassified directories and skipped-path details.
 - `GET /api/scan/progress` — server-sent events: per-provider progress.
 - `GET /api/providers` — registered providers and availability.
 - `POST /api/recipe` — build the commented-out cleanup script.

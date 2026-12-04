@@ -95,6 +95,16 @@ def test_unclassified_directories_keeps_only_the_largest(tmp_path):
     assert [u.path.name for u in found.directories] == ["d4", "d3"]
 
 
+def test_unclassified_directories_rank_the_reported_sizes_after_narrowing(tmp_path):
+    _write(tmp_path / "a" / "child" / "file", 850)
+    _write(tmp_path / "a" / "loose", 150)
+    _write(tmp_path / "b" / "file", 900)
+
+    found = unclassified_directories(tmp_path, [], depth=1, limit=10)
+
+    assert [(row.path.name, row.bytes) for row in found.directories] == [("b", 900), ("child", 850)]
+
+
 def test_unclassified_directories_never_follows_a_symlink_out_of_home(tmp_path):
     home = tmp_path / "home"
     outside = tmp_path / "outside"
@@ -120,6 +130,25 @@ def test_unreadable_directories_are_counted_not_fatal(tmp_path):
         locked.chmod(0o755)
     assert [u.path.name for u in found.directories] == ["open"]
     assert found.skipped == 1
+    assert found.skipped_paths == (locked.resolve(),)
+
+
+def test_unreadable_path_sample_is_bounded_without_losing_the_count(tmp_path, monkeypatch):
+    for index in range(14):
+        (tmp_path / f"locked-{index}").mkdir()
+    real_list = coverage._list
+
+    def blocked_listing(directory, *args):
+        if Path(directory).name.startswith("locked-"):
+            return None
+        return real_list(directory, *args)
+
+    monkeypatch.setattr(coverage, "_list", blocked_listing)
+    found = unclassified_directories(tmp_path, [], depth=2, limit=10)
+    assert found.directories == ()
+    assert found.skipped == 14
+    assert len(set(found.skipped_paths)) == 10
+    assert all(path.name.startswith("locked-") for path in found.skipped_paths)
 
 
 def test_coverage_survives_the_json_round_trip(tmp_path):
@@ -128,6 +157,7 @@ def test_coverage_survives_the_json_round_trip(tmp_path):
         classified_bytes=400,
         unclassified=(Unclassified(tmp_path / "Library", 900, False),),
         skipped=2,
+        skipped_paths=(tmp_path / "locked",),
     )
     report = Report(
         entries=[],
@@ -143,8 +173,13 @@ def test_coverage_survives_the_json_round_trip(tmp_path):
         "ratio": 0.2,
         "unclassified": [{"path": str(tmp_path / "Library"), "bytes": 900, "files_only": False}],
         "skipped": 2,
+        "skipped_paths": [str(tmp_path / "locked")],
     }
     assert Report.from_json(report.to_json()).coverage == detail
+    del payload["skipped_paths"]
+    legacy = Coverage.from_dict(payload)
+    assert legacy is not None
+    assert legacy.skipped == 2 and legacy.skipped_paths == ()
 
 
 def test_a_report_without_coverage_round_trips_as_none():

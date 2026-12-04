@@ -5,6 +5,7 @@ import { ChevronDown, ChevronRight, LoaderCircle, Play, RefreshCw } from "lucide
 import { CacheTable, type CacheTableRow } from "@/components/CacheTable";
 import { CleanupWizard } from "@/components/CleanupWizard";
 import { ColumnsPicker } from "@/components/ColumnsPicker";
+import { DiskCoverageDialog } from "@/components/DiskCoverageDialog";
 import { DiskPageHeader } from "@/components/DiskPageHeader";
 import { DomainToolTabs } from "@/components/DomainToolTabs";
 import { SparklineBar } from "@/components/SparklineBar";
@@ -90,6 +91,7 @@ export default function Scan() {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [wizardOpen, setWizardOpen] = useState(false);
   const [showHiddenRows, setShowHiddenRows] = useState(false);
+  const [coverageOpen, setCoverageOpen] = useState(false);
 
   const allRows = data?.rows ?? NO_ROWS;
   const riskRows = useMemo(
@@ -240,11 +242,21 @@ export default function Scan() {
 
       {/* Pinned totals row — always visible above the action bar, independent of scroll. */}
       <div className="px-4 py-2 border-t border-border bg-bg-elev-1 font-mono text-[11px] flex items-center justify-between gap-4 shrink-0">
-        {coverageLine && (
-          <span className="text-text-muted order-last" title="footprint of every entry against the volume's used space">
-            {coverageLine}
-          </span>
-        )}
+        <div className="order-last flex flex-wrap items-center justify-end gap-x-3 gap-y-1">
+          {coverageLine && (
+            <span className="text-text-muted" title="footprint of every entry against the volume's used space">
+              {coverageLine}
+            </span>
+          )}
+          <button
+            type="button"
+            aria-haspopup="dialog"
+            onClick={() => setCoverageOpen(true)}
+            className="rounded border border-border px-2 py-0.5 text-text-accent hover:border-border-strong hover:bg-bg-elev-2"
+          >
+            Coverage details
+          </button>
+        </div>
         <span className="text-text-dim">
           <b className="text-text">
             {displayedRows.length}
@@ -294,6 +306,7 @@ export default function Scan() {
           </span>
         </button>
       </div>
+      {coverageOpen && <DiskCoverageDialog onClose={() => setCoverageOpen(false)} />}
       {wizardOpen && (
         <CleanupWizard
           entries={selectedRows}

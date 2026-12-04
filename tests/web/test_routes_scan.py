@@ -4,10 +4,12 @@ import socket
 import threading
 from pathlib import Path
 
+import pytest
 from httpx import AsyncClient
 from httpx_sse import aconnect_sse
 from starlette.testclient import TestClient
 
+from devdoctor import coverage
 from devdoctor.discovery import ProviderFinished, ProviderStarted, ScanStarted
 from devdoctor.types import ProviderTiming
 from devdoctor.web.app import build_app
@@ -42,6 +44,50 @@ def test_disk_scan_alias_returns_report_json(tmp_path, monkeypatch):
     body = r.json()
     assert "entries" in body
     assert "scanned_at" in body
+
+
+def test_coverage_measures_unclassified_paths_without_saving_scan_state(tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    sizes = {"largest": 16_384, "smaller": 4_096, "provider-data": 32_768}
+    for name, size in sizes.items():
+        path = home / name
+        path.mkdir(parents=True)
+        (path / "file").write_bytes(b"x" * size)
+    locked = home / "locked"
+    locked.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("DEVDOCTOR_PROJECT_ROOTS", str(home))
+    client = _client(tmp_path, monkeypatch)
+    (tmp_path / "paths.yaml").write_text(
+        "- name: fixture-cache\n"
+        "  platforms: [darwin, linux]\n"
+        "  risk: safe\n"
+        f"  paths: ['{home / 'provider-data'}']\n"
+        "  recipe: 'rm -rf {path}'\n"
+    )
+    real_list = coverage._list
+
+    def unreadable_listing(directory, *args):
+        if Path(directory) == locked.resolve():
+            return None
+        return real_list(directory, *args)
+
+    monkeypatch.setattr(coverage, "_list", unreadable_listing)
+
+    response = client.get("/api/disk/coverage")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["classified_bytes"] == sizes["provider-data"]
+    assert [(Path(row["path"]).name, row["bytes"]) for row in body["unclassified"]] == [
+        ("largest", sizes["largest"]),
+        ("smaller", sizes["smaller"]),
+    ]
+    assert body["skipped"] == 1
+    assert body["skipped_paths"] == [str(locked.resolve())]
+    assert client.get("/api/dashboard/disk-summary").json() is None
+    assert client.get("/api/snapshots").json() == []
+    assert all((home / name / "file").stat().st_size == size for name, size in sizes.items())
 
 
 def test_scan_respects_risk_filter(tmp_path, monkeypatch):
@@ -327,11 +373,15 @@ def test_scan_route_reports_progress_to_the_hub(tmp_path, monkeypatch) -> None:
     assert snap.done == snap.total == len(resp.json()["per_provider"])
 
 
-async def test_concurrent_scans_of_the_same_filters_share_one_scan(tmp_path, monkeypatch):
+@pytest.mark.parametrize("second_path", ["/api/scan", "/api/disk/coverage"])
+async def test_concurrent_requests_share_unfiltered_discovery(tmp_path, monkeypatch, second_path):
     """Two identical full scans used to run at once and slow each other about 5x."""
     from devdoctor.web import routes_scan
 
     sock, port = _bind_loopback_socket()
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
     app = _app_for_port(tmp_path, monkeypatch, port)
     real_scan = routes_scan.discovery.scan
     entered, release = threading.Event(), threading.Event()
@@ -360,7 +410,7 @@ async def test_concurrent_scans_of_the_same_filters_share_one_scan(tmp_path, mon
             second = None
             try:
                 assert await asyncio.to_thread(entered.wait, 10)
-                second = asyncio.create_task(c.get("/api/scan", timeout=15))
+                second = asyncio.create_task(c.get(second_path, timeout=15))
                 await asyncio.sleep(0.3)  # the second request reaches the server and joins
             finally:
                 release.set()
@@ -369,7 +419,10 @@ async def test_concurrent_scans_of_the_same_filters_share_one_scan(tmp_path, mon
 
     assert one.status_code == 200
     assert two is not None and two.status_code == 200
-    assert one.json()["entries"] == two.json()["entries"]
+    if second_path == "/api/disk/coverage":
+        assert two.json()["unclassified"] == []
+    else:
+        assert one.json()["entries"] == two.json()["entries"]
     assert len(calls) == 1
     assert len(writes) == 1
 

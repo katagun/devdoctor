@@ -18,6 +18,49 @@ test("the scan lists the fixture entries", async ({ page }) => {
   await expect(page.getByText(STORE_LABEL).first()).toBeVisible();
 });
 
+test("coverage opens on demand and separates unclassified and skipped paths", async ({ page }) => {
+  const requests: string[] = [];
+  await page.route("**/api/disk/coverage", async (route) => {
+    requests.push(route.request().method());
+    await route.fulfill({
+      json: {
+        classified_bytes: 20_480,
+        used_bytes: 102_400,
+        ratio: 0.2,
+        unclassified: [
+          { path: "/fixture/largest", bytes: 8192, files_only: false },
+          { path: "/fixture/loose", bytes: 4096, files_only: true },
+        ],
+        skipped: 3,
+        skipped_paths: ["/fixture/unreadable"],
+      },
+    });
+  });
+  await page.goto("/disk");
+  await expect(page.getByText(CACHE_LABEL).first()).toBeVisible();
+  expect(requests).toEqual([]);
+
+  const open = page.getByRole("button", { name: "Coverage details" });
+  await open.click();
+  const dialog = page.getByRole("dialog", { name: "Coverage details" });
+  const measured = dialog.getByRole("heading", { name: "Largest unclassified directories" }).locator("..");
+  await expect(measured.getByRole("listitem")).toHaveText([
+    "/fixture/largest8.0K",
+    "/fixture/looseFiles directly in this directory4.0K",
+  ]);
+  const skipped = dialog.getByRole("heading", { name: "Skipped or unreadable paths" }).locator("..");
+  await expect(skipped.getByText(/3 paths skipped/)).toBeVisible();
+  await expect(skipped.getByText("Showing 1 of 3.")).toBeVisible();
+  await expect(skipped.getByText("/fixture/unreadable")).toBeVisible();
+  await expect(dialog.getByRole("checkbox")).toHaveCount(0);
+  await expect(dialog.getByRole("button", { name: /clean up|execute/i })).toHaveCount(0);
+  expect(requests).toEqual(["GET"]);
+
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await expect(open).toBeFocused();
+  await expect(page.getByText(/^0 selected/)).toBeVisible();
+});
+
 test("advice-only rows show their guidance outside cleanup selection", async ({ page }) => {
   await page.goto("/disk");
   const viewAdvice = page.getByRole("button", { name: new RegExp(`^View advice for ${STORE_LABEL} `) });

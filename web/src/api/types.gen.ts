@@ -38,6 +38,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/disk/coverage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Disk Coverage
+         * @description Measure home directories outside provider coverage without saving scan state.
+         */
+        get: operations["disk_coverage_api_disk_coverage_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/providers": {
         parameters: {
             query?: never;
@@ -515,6 +535,21 @@ export interface components {
         ConfirmAnswer: {
             /** Confirmed */
             confirmed: boolean;
+        };
+        /** DiskCoverageInfo */
+        DiskCoverageInfo: {
+            /** Used Bytes */
+            used_bytes: number;
+            /** Classified Bytes */
+            classified_bytes: number;
+            /** Ratio */
+            ratio: number | null;
+            /** Unclassified */
+            unclassified: components["schemas"]["UnclassifiedPathInfo"][];
+            /** Skipped */
+            skipped: number;
+            /** Skipped Paths */
+            skipped_paths: string[];
         };
         /** DiskDashboardEntryInfo */
         DiskDashboardEntryInfo: {
@@ -1074,6 +1109,15 @@ export interface components {
              */
             pressure: "ok" | "warn" | "critical" | "unknown";
         };
+        /** UnclassifiedPathInfo */
+        UnclassifiedPathInfo: {
+            /** Path */
+            path: string;
+            /** Bytes */
+            bytes: number;
+            /** Files Only */
+            files_only: boolean;
+        };
         /** ValidationError */
         ValidationError: {
             /** Location */
@@ -1162,6 +1206,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    disk_coverage_api_disk_coverage_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DiskCoverageInfo"] | null;
                 };
             };
         };

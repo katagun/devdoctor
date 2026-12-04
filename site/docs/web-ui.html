@@ -21,7 +21,7 @@ devdoctor serve --port 8731 --no-browser</code></pre>
 
 <h2>Pages</h2>
 <ul>
-<li><b>Disk</b> — the scan as charts and tables, with live progress while a scan runs. Risk chips and "untouched for" chips (30d+, 90d+, 6mo+, 1y+; the web form of <code>scan --older-than</code>) narrow the rows already loaded without another scan, and the totals row states how much of the volume's used space an unfiltered scan accounts for.</li>
+<li><b>Disk</b> — the scan as charts and tables, with live progress while a scan runs. Risk chips and "untouched for" chips (30d+, 90d+, 6mo+, 1y+; the web form of <code>scan --older-than</code>) narrow the rows already loaded without another scan, and the totals row states how much of the volume's used space an unfiltered scan accounts for. Choose <b>Coverage details</b> to run a read-only scan with all available providers and see the largest unclassified directories in your home folder. The report shows skipped or unreadable paths separately, with a count and up to ten examples.</li>
 <li><b>Memory</b> — RAM pressure plus top live consumers by real RSS, with safe fixes instead of raw <code>kill</code>.</li>
 <li><b>Cleanup wizard</b> — the plan, per-entry prompts, and live output, step by step: the GUI form of <code>clean --execute</code>.</li>
 <li><b>History</b> — past cleanup runs, shared with the CLI's <code>history</code> log.</li>
@@ -30,7 +30,7 @@ devdoctor serve --port 8731 --no-browser</code></pre>
 </ul>
 
 <h2>API (all under <code>/api</code>, loopback only)</h2>
-<p>Disk: <code>GET /api/health</code> · <code>GET /api/scan</code> · <code>GET /api/disk/scan</code> · <code>GET /api/scan/progress</code> (server-sent events) · <code>GET /api/providers</code> · <code>POST /api/recipe</code> · <code>GET /api/disk-usage</code> · <code>GET /api/snapshots</code> · <code>POST /api/snapshots</code> · <code>GET /api/snapshots/{name}</code> · <code>GET /api/diff</code> · <code>GET /api/history</code> · <code>GET /api/dashboard/disk-summary</code>.</p>
+<p>Disk: <code>GET /api/health</code> · <code>GET /api/scan</code> · <code>GET /api/disk/scan</code> · <code>GET /api/disk/coverage</code> · <code>GET /api/scan/progress</code> (server-sent events) · <code>GET /api/providers</code> · <code>POST /api/recipe</code> · <code>GET /api/disk-usage</code> · <code>GET /api/snapshots</code> · <code>POST /api/snapshots</code> · <code>GET /api/snapshots/{name}</code> · <code>GET /api/diff</code> · <code>GET /api/history</code> · <code>GET /api/dashboard/disk-summary</code>.</p>
 <p>Cleanup jobs (the wizard backend): <code>POST /api/clean/jobs</code> · <code>GET /api/clean/jobs/{job_id}/events</code> (SSE) · <code>POST /api/clean/jobs/{job_id}/answer</code> · <code>POST /api/clean/jobs/{job_id}/confirm</code> · <code>POST /api/clean/jobs/{job_id}/cancel</code>.</p>
 <p>Memory: <code>GET /api/memory</code> · <code>/api/memory/history</code> · <code>/api/memory/snapshots*</code> · <code>/api/memory/sources</code> · <code>/api/memory/providers</code> · <code>/api/memory/workloads</code> · <code>POST /api/memory/plan</code> · <code>POST /api/memory/actions</code>.</p>
 
