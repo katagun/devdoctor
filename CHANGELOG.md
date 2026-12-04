@@ -9,6 +9,8 @@ See [RELEASING.md](RELEASING.md) for the release process.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-04
+
 ### Added
 
 - **More Codex desktop storage coverage on macOS.** Scans size component
@@ -528,6 +530,7 @@ See [RELEASING.md](RELEASING.md) for the release process.
 - **Supply-chain hardening** — third-party GitHub Actions are pinned to commit
   SHAs, and CodeQL plus Dependabot keep code and dependencies under watch.
 
-[Unreleased]: https://github.com/katagun/devdoctor/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/katagun/devdoctor/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/katagun/devdoctor/releases/tag/v0.3.0
 [0.2.0]: https://github.com/katagun/devdoctor/releases/tag/v0.2.0
 [0.1.0]: https://github.com/katagun/devdoctor/releases/tag/v0.1.0
