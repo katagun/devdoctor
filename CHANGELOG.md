@@ -11,10 +11,11 @@ See [RELEASING.md](RELEASING.md) for the release process.
 
 ### Added
 
-- **More Codex desktop storage coverage on macOS.** Scans size component and
-  certificate revocation data as advice only and offer cleanup for `Cache` and
-  `Code Cache` under `~/Library/Caches/Codex/Default`. Codex rebuilt both in an
-  isolated profile. ([#83](https://github.com/katagun/devdoctor/issues/83))
+- **More Codex desktop storage coverage on macOS.** Scans size component
+  downloads, installed Chromium components, and certificate revocation data as
+  advice only and offer cleanup for `Cache` and `Code Cache` under
+  `~/Library/Caches/Codex/Default`. Codex rebuilt both in an isolated profile.
+  ([#83](https://github.com/katagun/devdoctor/issues/83))
 - **Codex desktop update staging on macOS.** Scans report the Sparkle
   installation footprint as advice only and point to **Check for Updates** in
   the Codex app menu. ([#83](https://github.com/katagun/devdoctor/issues/83))

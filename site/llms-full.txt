@@ -446,7 +446,7 @@ always wins.
 | `editor-extensions` | Installed VS Code, Cursor and Windsurf extensions; advice names the editor's uninstall command | reclaimable |
 | `codex-desktop-cache` (macOS) | GPU, HTTP, and code cache directories verified to rebuild in Codex desktop. Quit Codex before cleaning them. | reclaimable |
 | `codex-desktop-artifact-sessions` (macOS) | Local `artifact-sessions` directory, sized for advice only | dangerous |
-| `codex-desktop-component-data` (macOS) | `component_crx_cache` and `CertificateRevocation` in the Codex application support profile, each sized for advice only | dangerous |
+| `codex-desktop-component-data` (macOS) | Component downloads, installed Chromium components, and certificate revocation data. Advice only. | dangerous |
 | `codex-desktop-update-staging` (macOS) | Sparkle's Codex update staging directory, sized for advice only | dangerous |
 | `codex-cli-storage` | `computer-use`, `plugins`, `cache`, and `.tmp` under `CODEX_HOME` (default `~/.codex`), sized for advice only | dangerous |
 | `codex-runtimes-cache`, `exo-models` | Codex CLI downloaded runtimes, exo model weights | reclaimable |
@@ -478,9 +478,15 @@ under `Default` in `~/Library/Application Support/Codex`, plus `Cache` and
 26.1120.50957 recreated files in these directories after they were moved aside
 and the app was restarted in an isolated profile.
 
-`codex-desktop-component-data` reports `component_crx_cache` and
-`CertificateRevocation` under `~/Library/Application Support/Codex` separately.
-Leave both directories for Codex to manage.
+`codex-desktop-component-data` measures these directories under
+`~/Library/Application Support/Codex` as separate advice-only entries. Leave
+them for Codex to manage.
+
+- `component_crx_cache`
+- `CertificateRevocation`
+- `WasmTtsEngine`
+- `WidevineCdm`
+- `OnDeviceHeadSuggestModel`
 
 The Codex CLI provider reports each of its four directories separately. The
 `.tmp` directory can contain bundled plugin data, marketplace files, and locks.

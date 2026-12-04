@@ -107,6 +107,9 @@ def test_codex_desktop_offers_only_verified_cache_paths(tmp_path: Path, monkeypa
         artifacts,
         codex / "component_crx_cache",
         codex / "CertificateRevocation",
+        codex / "WasmTtsEngine",
+        codex / "WidevineCdm",
+        codex / "OnDeviceHeadSuggestModel",
         codex / "Cache",
         codex / "Default" / "Local Storage",
         codex / "Default" / "IndexedDB",
@@ -139,26 +142,34 @@ def test_codex_desktop_component_and_certificate_data_are_advice_only(
     home = tmp_path / "home"
     monkeypatch.setenv("HOME", str(home))
     profile = home / "Library" / "Application Support" / "Codex"
-    components = profile / "component_crx_cache"
-    certificates = profile / "CertificateRevocation"
+    expected = {
+        profile / "component_crx_cache": "downloaded components",
+        profile / "CertificateRevocation": "revocation data",
+        profile / "WasmTtsEngine": "text-to-speech component",
+        profile / "WidevineCdm": "Widevine component",
+        profile / "OnDeviceHeadSuggestModel": "on-device suggestions model",
+    }
     _payload(profile / "extensions_crx_cache")
     _payload(profile / "Default" / "CertificateRevocation")
+    _payload(profile / "Default" / "WasmTtsEngine")
+    _payload(profile / "WidevineCdm.old")
+    _payload(home / "Library" / "Caches" / "Codex" / "OnDeviceHeadSuggestModel")
 
     provider = _provider("codex-desktop-component-data")
     assert provider.platforms == ("darwin",)
     assert provider.discover() == []
 
-    _payload(components)
-    if symlinked:
-        target = tmp_path / "certificate data"
-        _payload(target)
-        certificates.symlink_to(target, target_is_directory=True)
-    else:
-        _payload(certificates)
+    for path in expected:
+        if symlinked:
+            target = tmp_path / "relocated" / path.name
+            _payload(target / "1.0")
+            path.symlink_to(target, target_is_directory=True)
+        else:
+            _payload(path / "1.0")
 
     entries = {entry.path: entry for entry in provider.discover()}
-    assert entries.keys() == {components, certificates}
-    for path, purpose in ((components, "downloaded components"), (certificates, "revocation data")):
+    assert entries.keys() == expected.keys()
+    for path, purpose in expected.items():
         entry = entries[path]
         assert entry.footprint_bytes == 512
         assert entry.reclaimable_bytes is None
