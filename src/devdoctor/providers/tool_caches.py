@@ -396,8 +396,8 @@ class CodexDesktopComponentDataProvider(Provider):
     platforms = ("darwin",)
     risk = Risk.DANGEROUS
     details = (
-        "Sizes component_crx_cache and CertificateRevocation under "
-        "~/Library/Application Support/Codex as advice only."
+        "Sizes component_crx_cache, CertificateRevocation, WasmTtsEngine, WidevineCdm, "
+        "and OnDeviceHeadSuggestModel under ~/Library/Application Support/Codex as advice only."
     )
 
     def discover(self) -> list[Entry]:
@@ -405,6 +405,9 @@ class CodexDesktopComponentDataProvider(Provider):
         advice = {
             profile / "component_crx_cache": "Let Codex manage its downloaded components.",
             profile / "CertificateRevocation": "Let Codex manage its certificate revocation data.",
+            profile / "WasmTtsEngine": "Let Codex manage its text-to-speech component.",
+            profile / "WidevineCdm": "Let Codex manage its Widevine component.",
+            profile / "OnDeviceHeadSuggestModel": "Codex manages its on-device suggestions model.",
         }
         paths = [path for path in advice if path.is_dir()]
         entries: list[Entry] = []
