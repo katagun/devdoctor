@@ -7,6 +7,7 @@ import logging
 import re
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Query, Request
@@ -14,12 +15,13 @@ from sse_starlette.sse import EventSourceResponse
 from starlette.responses import JSONResponse
 
 from devdoctor import cleanup as cleanup_mod
-from devdoctor import discovery, history, registry
+from devdoctor import coverage, discovery, history, registry
 from devdoctor.providers.base import PathProvider
 from devdoctor.storage.base import StorageBackend
 from devdoctor.types import Report, Risk, ScanFilters, SnapshotKind
 from devdoctor.web.disk_dashboard_cache import DiskDashboardCache
-from devdoctor.web.models import ProviderInfo, RecipeRequest, RecipeResponse
+from devdoctor.web.models import DiskCoverageInfo, ProviderInfo, RecipeRequest, RecipeResponse
+from devdoctor.web.scan_coalescer import ScanCoalescer
 from devdoctor.web.scan_progress import ScanProgressHub
 
 router = APIRouter(prefix="/api")
@@ -48,6 +50,24 @@ def _parse_risks(csv: str | None) -> frozenset[Risk] | None:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
+def _scan_providers(request: Request, filters: ScanFilters) -> tuple[Report, int | None]:
+    """Share provider discovery between scan and coverage requests."""
+    coalescer: ScanCoalescer[tuple[Report, int | None]] = request.app.state.scan_coalescer
+    dashboard_cache: DiskDashboardCache = request.app.state.disk_dashboard_cache
+
+    def discover() -> tuple[Report, int | None]:
+        generation = dashboard_cache.generation() if filters.is_unfiltered else None
+        report = discovery.scan(
+            registry.load_providers(request.app.state.shell),
+            filters,
+            datetime.now(UTC),
+            on_progress=request.app.state.scan_progress.observer(),
+        )
+        return report, generation
+
+    return coalescer.run(("providers", filters), discover)
+
+
 @router.get("/scan")
 @router.get("/disk/scan")
 def scan(
@@ -65,16 +85,10 @@ def scan(
     )
     storage: StorageBackend = request.app.state.storage
     dashboard_cache: DiskDashboardCache = request.app.state.disk_dashboard_cache
+    coalescer: ScanCoalescer[Report] = request.app.state.scan_coalescer
 
     def scan_and_store() -> Report:
-        dashboard_generation = dashboard_cache.generation() if filters.is_unfiltered else None
-        providers_list = registry.load_providers(request.app.state.shell)
-        report = discovery.scan(
-            providers_list,
-            filters,
-            datetime.now(UTC),
-            on_progress=request.app.state.scan_progress.observer(),
-        )
+        report, dashboard_generation = _scan_providers(request, filters)
         # Only an unfiltered scan may be stored: a filtered report's totals cover part of
         # the disk, and would read as a drop in history (#103).
         if dashboard_generation is not None:
@@ -100,8 +114,23 @@ def scan(
 
     # A request for filters whose scan is already running waits for it and returns
     # its report: the scan, and its storage writes, happen once.
-    report = request.app.state.scan_coalescer.run(filters, scan_and_store)
+    report = coalescer.run(("scan", filters), scan_and_store)
     return JSONResponse(content=_report_to_dict(report))
+
+
+@router.get("/disk/coverage")
+def disk_coverage(request: Request) -> DiskCoverageInfo | None:
+    """Measure home directories outside provider coverage without saving scan state."""
+    coalescer: ScanCoalescer[DiskCoverageInfo | None] = request.app.state.scan_coalescer
+
+    def measure() -> DiskCoverageInfo | None:
+        report, _ = _scan_providers(request, ScanFilters())
+        if report.coverage is None:
+            return None
+        detailed = coverage.detail(report.coverage, report.entries, Path.home())
+        return DiskCoverageInfo.model_validate(detailed.to_dict())
+
+    return coalescer.run("disk-coverage", measure)
 
 
 @router.get("/scan/progress")

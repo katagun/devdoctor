@@ -432,12 +432,14 @@ class Coverage:
 
     ``unclassified`` is None until someone asks for the detail, which costs a walk
     of the home directory; an empty tuple means it was asked for and found nothing.
+    ``skipped_paths`` is a bounded sample from the ``skipped`` count.
     """
 
     used_bytes: int
     classified_bytes: int
     unclassified: tuple[Unclassified, ...] | None = None
     skipped: int = 0
+    skipped_paths: tuple[Path, ...] = ()
 
     @property
     def ratio(self) -> float | None:
@@ -460,6 +462,7 @@ class Coverage:
                 ]
             ),
             "skipped": self.skipped,
+            "skipped_paths": [str(path) for path in self.skipped_paths],
         }
 
     @classmethod
@@ -483,7 +486,19 @@ class Coverage:
                 and isinstance(row.get("path"), str)
                 and (size := _optional_size(row.get("bytes"))) is not None
             )
-        return cls(used, classified, unclassified, _optional_size(raw.get("skipped")) or 0)
+        sample = raw.get("skipped_paths")
+        skipped_paths = (
+            tuple(Path(path) for path in sample if isinstance(path, str))
+            if isinstance(sample, list)
+            else ()
+        )
+        return cls(
+            used,
+            classified,
+            unclassified,
+            _optional_size(raw.get("skipped")) or 0,
+            skipped_paths,
+        )
 
 
 @dataclass
