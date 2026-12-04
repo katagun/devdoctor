@@ -2,7 +2,7 @@
   "name": "devdoctor-web",
   "private": true,
   "packageManager": "bun@1.4.0",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "DevDoctor desktop shell and web UI",
   "author": "embark-delve",
   "type": "module",
