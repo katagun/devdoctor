@@ -92,7 +92,9 @@ async def test_full_clean_job_lifecycle_via_sse(tmp_path, monkeypatch):
             # Learn the one entry's id via /api/scan
             r = await client.get("/api/scan")
             report = r.json()
-            entry_id = report["entries"][0]["id"]
+            entry_id = next(e["id"] for e in report["entries"] if e["provider"] == "t")
+            summary = (await client.get("/api/dashboard/disk-summary")).json()
+            assert any(e["id"] == entry_id for e in summary["entries"])
 
             # Start the job
             r = await client.post(
@@ -128,6 +130,12 @@ async def test_full_clean_job_lifecycle_via_sse(tmp_path, monkeypatch):
                         )
                     elif sse.event == "done":
                         break
+
+            assert not (tmp_path / "cache").exists()
+            assert (await client.get("/api/dashboard/disk-summary")).json() is None
+            await client.get("/api/scan")
+            summary = (await client.get("/api/dashboard/disk-summary")).json()
+            assert all(e["id"] != entry_id for e in summary["entries"])
 
         kinds = [e["event"] for e in events_seen]
         assert "prompt" in kinds

@@ -46,6 +46,8 @@ def test_patch_settings_switches_to_sqlite_and_persists(tmp_path, monkeypatch) -
     assert resp.json()["storage_backend"] == "sqlite"
     assert sqlite_path.is_file()
     assert load_app_settings().storage_backend == "sqlite"
+    assert client.get("/api/scan").status_code == 200
+    assert client.get("/api/dashboard/disk-summary").json() is not None
 
 
 def test_patch_settings_rejects_unwritable_sqlite_path(tmp_path, monkeypatch) -> None:

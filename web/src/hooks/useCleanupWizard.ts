@@ -242,6 +242,10 @@ export function useCleanupWizard({
     esRef.current?.close();
     const es = new EventSource(`/api/clean/jobs/${jobId}/events`);
     esRef.current = es;
+    let attemptedCommand = false;
+    const resetDashboardSummary = () => {
+      if (attemptedCommand) void queryClient.resetQueries({ queryKey: ["dashboard", "disk-summary"] });
+    };
     es.addEventListener("prompt", (e) => {
       const d = parseEvent(e as MessageEvent);
       dispatch({
@@ -258,6 +262,7 @@ export function useCleanupWizard({
       });
     });
     es.addEventListener("execute_start", (e) => {
+      attemptedCommand = true;
       const d = parseEvent(e as MessageEvent);
       dispatch({
         type: "EXECUTE_START",
@@ -301,6 +306,7 @@ export function useCleanupWizard({
       });
       es.close();
       if (esRef.current === es) esRef.current = null;
+      resetDashboardSummary();
       // What the cleanup removed leaves every cached scan now, and a scan still
       // running drops it when it lands (useScan), so nothing needs a full rescan:
       // that rescan was how two identical scans ended up running at once.
@@ -333,6 +339,7 @@ export function useCleanupWizard({
       });
       es.close();
       if (esRef.current === es) esRef.current = null;
+      resetDashboardSummary();
       // The job_error path also wrote an audit entry; refresh history.
       queryClient.invalidateQueries({ queryKey: ["history"] });
     });
@@ -349,6 +356,7 @@ export function useCleanupWizard({
           "Lost the connection to DevDoctor, so the cleanup was stopped. " +
           "Entries already cleaned stay cleaned; check History, then rescan.",
       });
+      resetDashboardSummary();
       queryClient.invalidateQueries({ queryKey: ["history"] });
     });
   }, [queryClient]);

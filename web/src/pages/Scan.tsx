@@ -102,7 +102,8 @@ export default function Scan() {
     [riskRows, settings.minSizeBytes],
   );
 
-  const selectedRows = visibleRows.filter((r) => selected.has(r.id));
+  const displayedRows = showHiddenRows ? riskRows : visibleRows;
+  const selectedRows = displayedRows.filter((r) => selected.has(r.id));
   const totalSelected = useMemo(
     () => selectedRows.reduce((a, b) => a + (b.reclaimable_bytes ?? 0), 0),
     [selectedRows],
@@ -224,7 +225,7 @@ export default function Scan() {
         )}
         {!isLoading && scanReady && !error && (
           <CacheTable
-            rows={showHiddenRows ? riskRows : visibleRows}
+            rows={displayedRows}
             selected={selected}
             onToggle={toggle}
             density={settings.density}
@@ -246,7 +247,7 @@ export default function Scan() {
         )}
         <span className="text-text-dim">
           <b className="text-text">
-            {showHiddenRows ? riskRows.length : visibleRows.length}
+            {displayedRows.length}
           </b>{" "}
           shown ·{" "}
           <b className="text-text tabular-nums">

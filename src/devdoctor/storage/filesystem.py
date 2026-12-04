@@ -168,12 +168,17 @@ class FilesystemStorage:
             with contextlib.suppress(FileNotFoundError):
                 tmp.unlink()
 
+    def clear_disk_dashboard_summary(self) -> None:
+        self.disk_dashboard_summary_path().unlink(missing_ok=True)
+
     def load_disk_dashboard_summary(self) -> DiskDashboardSummary | None:
         target = self.disk_dashboard_summary_path()
         if not target.is_file():
             return None
         try:
             payload = json.loads(target.read_text())
+        except (FileNotFoundError, IsADirectoryError):
+            return None
         except json.JSONDecodeError:
             logger.warning("storage: dashboard summary %s is not valid JSON; ignoring", target)
             return None

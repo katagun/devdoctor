@@ -102,6 +102,8 @@ def test_sqlite_storage_disk_dashboard_summary_round_trip(tmp_path: Path) -> Non
     assert summary.entry_count == 1
     assert summary.entries[0].provider == "p"
     assert summary.provider_totals[0].bytes == 456
+    storage.clear_disk_dashboard_summary()
+    assert storage.load_disk_dashboard_summary() is None
 
 
 def test_sqlite_storage_prunes_auto_snapshots(tmp_path: Path) -> None:

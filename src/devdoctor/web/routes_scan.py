@@ -18,6 +18,7 @@ from devdoctor import discovery, history, registry
 from devdoctor.providers.base import PathProvider
 from devdoctor.storage.base import StorageBackend
 from devdoctor.types import Report, Risk, ScanFilters, SnapshotKind
+from devdoctor.web.disk_dashboard_cache import DiskDashboardCache
 from devdoctor.web.models import ProviderInfo, RecipeRequest, RecipeResponse
 from devdoctor.web.scan_progress import ScanProgressHub
 
@@ -63,8 +64,10 @@ def scan(
         providers=frozenset(provider.split(",")) if provider else None,
     )
     storage: StorageBackend = request.app.state.storage
+    dashboard_cache: DiskDashboardCache = request.app.state.disk_dashboard_cache
 
     def scan_and_store() -> Report:
+        dashboard_generation = dashboard_cache.generation() if filters.is_unfiltered else None
         providers_list = registry.load_providers(request.app.state.shell)
         report = discovery.scan(
             providers_list,
@@ -74,9 +77,9 @@ def scan(
         )
         # Only an unfiltered scan may be stored: a filtered report's totals cover part of
         # the disk, and would read as a drop in history (#103).
-        if filters.is_unfiltered:
+        if dashboard_generation is not None:
             try:
-                storage.write_disk_dashboard_summary(report)
+                dashboard_cache.write(storage, report, dashboard_generation)
             except OSError as exc:
                 logger.warning("scan: failed to write dashboard summary: %s", exc)
         if (

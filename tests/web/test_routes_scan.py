@@ -372,3 +372,34 @@ async def test_concurrent_scans_of_the_same_filters_share_one_scan(tmp_path, mon
     assert one.json()["entries"] == two.json()["entries"]
     assert len(calls) == 1
     assert len(writes) == 1
+
+
+async def test_scan_started_before_cleanup_cannot_restore_dashboard_summary(tmp_path, monkeypatch):
+    from devdoctor.web import routes_scan
+
+    sock, port = _bind_loopback_socket()
+    app = _app_for_port(tmp_path, monkeypatch, port)
+    real_scan = routes_scan.discovery.scan
+    scanned, release = threading.Event(), threading.Event()
+
+    def gated_scan(*args, **kwargs):
+        report = real_scan(*args, **kwargs)
+        scanned.set()
+        assert release.wait(10), "test did not release the scan"
+        return report
+
+    monkeypatch.setattr(routes_scan.discovery, "scan", gated_scan)
+    with run_server(app, sock):
+        async with AsyncClient(base_url=f"http://127.0.0.1:{port}") as client:
+            pending = asyncio.create_task(client.get("/api/scan", timeout=15))
+            try:
+                assert await asyncio.to_thread(scanned.wait, 10), "scan never reached storage"
+                app.state.disk_dashboard_cache.invalidate(app.state.storage)
+            finally:
+                release.set()
+                result = await pending
+
+            assert result.status_code == 200
+            assert (await client.get("/api/dashboard/disk-summary")).json() is None
+            assert (await client.get("/api/scan")).status_code == 200
+            assert (await client.get("/api/dashboard/disk-summary")).json() is not None

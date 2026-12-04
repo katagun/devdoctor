@@ -15,6 +15,7 @@ from devdoctor.providers.base import Provider
 from devdoctor.providers.git_worktrees import GitWorktreeProvider
 from devdoctor.types import CleanupOpts, Report, ScanFilters, ShellResult
 from devdoctor.web.cleanup_runner import CleanupRunner
+from devdoctor.web.disk_dashboard_cache import DiskDashboardCache
 from devdoctor.web.models import CleanJobCreate, ConfirmAnswer, PromptAnswer
 from devdoctor.web.runner_registry import JobInProgressError
 from devdoctor.web.subprocess_stream import OnChunk, run_argv_streaming
@@ -75,10 +76,14 @@ def _scan_selection(shell: Shell, entry_ids: list[str]) -> Report:
 @router.post("/jobs")
 async def start_job(body: CleanJobCreate, request: Request) -> Response:
     registry_obj = request.app.state.runner_registry
+    dashboard_cache: DiskDashboardCache = request.app.state.disk_dashboard_cache
 
     async def run_line(argv: tuple[str, ...]) -> ShellResult:
         # Dummy default; the runner uses run_line_with_chunks below.
         return await run_argv_streaming(argv, on_chunk=_noop_chunk, timeout=STEP_TIMEOUT_S)
+
+    def invalidate_dashboard() -> None:
+        dashboard_cache.invalidate(request.app.state.storage)
 
     try:
         # Held from before the re-scan until the runner fills the slot, so a second
@@ -118,6 +123,7 @@ async def start_job(body: CleanJobCreate, request: Request) -> Response:
                     # Re-check each worktree immediately before removing it (#110).
                     verify=GitWorktreeProvider(request.app.state.shell).verify_removable,
                     storage=request.app.state.storage,
+                    invalidate_dashboard=invalidate_dashboard,
                 )
             )
     except JobInProgressError:

@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -44,6 +45,7 @@ class CleanupRunner:
     verify: cleanup_mod.Verify | None = None
     id: str = field(default_factory=lambda: uuid.uuid4().hex)
     storage: StorageBackend | None = None
+    invalidate_dashboard: Callable[[], None] | None = None
     events: asyncio.Queue[dict[str, Any]] = field(default_factory=asyncio.Queue)
     # Set once a client opens the event stream: a job nobody listens to can never
     # be answered, so the route cancels one that stays unheard.
@@ -57,6 +59,7 @@ class CleanupRunner:
     async def run(self) -> list[CleanResult]:
         results: list[CleanResult] = []
         outcome: str = "ok"
+        attempted_command = False
         # Two readings of the volume, so the summary can say what the disk actually
         # released: the estimate alone hid a snapshot holding every deleted block.
         free_before = cleanup_audit.free_bytes()
@@ -76,6 +79,7 @@ class CleanupRunner:
                     elif isinstance(event, cleanup_mod.VerifyRequired):
                         event = gen.send(await cleanup_mod.answer_verify(self.verify, event.entry))
                     elif isinstance(event, cleanup_mod.ExecuteStep):
+                        attempted_command = True
                         result = await self._run_execute_step(
                             event.entry,
                             event.argv,
@@ -87,6 +91,13 @@ class CleanupRunner:
                         event = next(gen)
             except StopIteration:
                 pass
+            finally:
+                if attempted_command and self.invalidate_dashboard is not None:
+                    # Even an interrupted or failed command can change what a scan finds.
+                    try:
+                        self.invalidate_dashboard()
+                    except Exception:
+                        logger.warning("cleanup: failed to clear dashboard summary", exc_info=True)
             free_after = cleanup_audit.free_bytes()
             await self._emit_results(results, free_before, free_after)
             outcome = cleanup_audit.run_outcome(results)

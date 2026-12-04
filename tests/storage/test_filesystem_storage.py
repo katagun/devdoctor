@@ -70,6 +70,8 @@ def test_filesystem_storage_disk_dashboard_summary_round_trip(tmp_path: Path) ->
     assert summary.entry_count == 1
     assert summary.entries[0].label == "/tmp/x"
     assert summary.provider_totals[0].provider == "p"
+    storage.clear_disk_dashboard_summary()
+    assert storage.load_disk_dashboard_summary() is None
 
 
 def test_filesystem_storage_audit_round_trip(tmp_path: Path) -> None:
