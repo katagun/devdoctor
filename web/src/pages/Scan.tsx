@@ -103,7 +103,7 @@ export default function Scan() {
   );
 
   const displayedRows = showHiddenRows ? riskRows : visibleRows;
-  const selectedRows = displayedRows.filter((r) => selected.has(r.id));
+  const selectedRows = displayedRows.filter((r) => !r.advice && selected.has(r.id));
   const totalSelected = useMemo(
     () => selectedRows.reduce((a, b) => a + (b.reclaimable_bytes ?? 0), 0),
     [selectedRows],

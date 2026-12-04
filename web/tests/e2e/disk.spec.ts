@@ -18,6 +18,27 @@ test("the scan lists the fixture entries", async ({ page }) => {
   await expect(page.getByText(STORE_LABEL).first()).toBeVisible();
 });
 
+test("advice-only rows show their guidance outside cleanup selection", async ({ page }) => {
+  await page.goto("/disk");
+  const viewAdvice = page.getByRole("button", { name: new RegExp(`^View advice for ${STORE_LABEL} `) });
+  await expect(viewAdvice).toBeVisible();
+  await expect(page.getByRole("checkbox", { name: new RegExp(`^select ${STORE_LABEL} `) })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "clean up", exact: true })).toBeDisabled();
+
+  await viewAdvice.click();
+  const dialog = page.getByRole("dialog", { name: "Advice" });
+  await expect(dialog.getByText(/prune .* with its tool/)).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "execute", exact: true })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(viewAdvice).toBeFocused();
+
+  await page.getByRole("checkbox", { name: new RegExp(`^select ${CACHE_LABEL} `) }).check();
+  await page.getByRole("button", { name: "clean up 1 item", exact: true }).click();
+  await expect(page.getByRole("button", { name: "execute", exact: true })).toBeEnabled();
+  await expect(page.getByText(new RegExp(`${STORE_LABEL} /`))).toHaveCount(0);
+});
+
 test("the safe chip narrows the table without another scan (#104)", async ({ page }) => {
   await page.goto("/disk");
   await expect(page.getByText(`${PROJECT_NAME}/node_modules`)).toBeVisible();
