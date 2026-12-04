@@ -58,6 +58,7 @@
 <tr><td><code>codex-desktop-component-data</code> (macOS)</td><td>Component downloads, installed Chromium components, and certificate revocation data. Advice only.</td></tr>
 <tr><td><code>codex-desktop-update-staging</code> (macOS)</td><td>Sparkle's Codex update staging directory, sized for advice only</td></tr>
 <tr><td><code>codex-cli-storage</code></td><td><code>computer-use</code>, <code>plugins</code>, <code>cache</code>, and <code>.tmp</code> under <code>CODEX_HOME</code> (default <code>~/.codex</code>), sized for advice only</td></tr>
+<tr><td><code>exo-event-log</code></td><td>exo's <code>event_log</code> directory on macOS and Linux, sized as one advice-only entry</td></tr>
 <tr><td><code>codex-sessions</code>, <code>claude-code-sessions</code></td><td>Agent transcripts in age buckets; only buckets past the 90-day retention floor are offered, one session at a time</td></tr>
 <tr><td><code>openclaw-gateway-logs</code></td><td>Gateway service logs, dated structured logs, and numbered archives in known OpenClaw log directories. Advice only.</td></tr>
 <tr><td><code>opencode-sessions</code></td><td>OpenCode's session database, counted by age read-only; never edited</td></tr>
@@ -89,6 +90,16 @@ devdoctor scan --provider codex-desktop-component-data --json</code></pre>
 <h2>Check OpenClaw logs</h2>
 <pre><code>devdoctor scan --provider openclaw-gateway-logs --json</code></pre>
 <p>The provider checks <code>logs/</code> under <code>OPENCLAW_STATE_DIR</code> or the standard state and profile directories under <code>OPENCLAW_HOME</code> or your home. On macOS it also checks <code>~/Library/Logs/openclaw</code>. Gateway stdout and stderr can stay open for writes. See <a href="https://docs.openclaw.ai/logging">OpenClaw logging</a> for structured log rotation.</p>
+
+<h2>Check exo event logs</h2>
+<pre><code>devdoctor scan --provider exo-event-log --json</code></pre>
+<p>The provider measures exo's <code>event_log</code> directory as one advice-only entry. Leave the logs for exo to manage.</p>
+<ul>
+<li>If <code>EXO_HOME</code> is set, use <code>$EXO_HOME/event_log</code>. Relative <code>EXO_HOME</code> values are interpreted from your home directory.</li>
+<li>On macOS, the default is <code>~/.exo/event_log</code>.</li>
+<li>On Linux, the default is <code>~/.local/share/exo/event_log</code>. If <code>XDG_DATA_HOME</code> is set, use <code>$XDG_DATA_HOME/exo/event_log</code>.</li>
+</ul>
+<p>See <a href="https://github.com/exo-explore/exo/blob/main/src/exo/shared/constants.py">exo's data paths</a>.</p>
 
 <h2>Platform notes</h2>
 <ul>
