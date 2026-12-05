@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import ClassVar
 
 from devdoctor.ports import Shell
+from devdoctor.providers import _openclaw
 from devdoctor.providers._git import WorktreePointer, read_worktree_pointer
 from devdoctor.providers._walk import (
     PROJECT_MARKER_FILES,
@@ -301,7 +302,15 @@ class NodeModulesProvider(Provider):
 
     def _candidates(self) -> list[_Candidate]:
         candidates: list[_Candidate] = []
+        plugin_stores = _openclaw.npm_plugin_stores()
         for project, artifact in self._index.candidates("node"):
+            if plugin_stores:
+                real_artifact = Path(os.path.realpath(artifact))
+                if any(
+                    real_artifact.is_relative_to(store) or store.is_relative_to(real_artifact)
+                    for store in plugin_stores
+                ):
+                    continue  # Managed plugin dependencies are advice-only.
             has_lockfile = any((project / name).is_file() for name in _LOCKFILES)
             action: DeletePathAction | AdviceAction
             risk: Risk

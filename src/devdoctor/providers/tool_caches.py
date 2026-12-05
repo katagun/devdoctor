@@ -7,6 +7,7 @@ import stat
 import sys
 from pathlib import Path
 
+from devdoctor.providers import _openclaw
 from devdoctor.providers.agent_sessions import _opencode_data_dir
 from devdoctor.providers.base import Provider, _stat_kwargs
 from devdoctor.sizer import (
@@ -549,14 +550,6 @@ _OPENCLAW_REPAIR_BACKUP = re.compile(
 )
 
 
-def _openclaw_state_dirs() -> list[Path]:
-    configured = os.environ.get("OPENCLAW_STATE_DIR")
-    if configured:
-        return [Path(configured).expanduser().absolute()]
-    home = Path(os.environ.get("OPENCLAW_HOME") or Path.home()).expanduser().absolute()
-    return [home / ".openclaw", *sorted(home.glob(".openclaw-*"))]
-
-
 class OpenClawGatewayLogsProvider(Provider):
     name = "openclaw-gateway-logs"
     family = "agents"
@@ -569,7 +562,7 @@ class OpenClawGatewayLogsProvider(Provider):
     )
 
     def discover(self) -> list[Entry]:
-        directories = [state / "logs" for state in _openclaw_state_dirs()]
+        directories = [state / "logs" for state in _openclaw.state_directories()]
         if sys.platform == "darwin":
             directories.append(Path.home() / "Library" / "Logs" / "openclaw")
 
@@ -626,6 +619,41 @@ class OpenClawGatewayLogsProvider(Provider):
         return logs
 
 
+class OpenClawNpmPluginPackagesProvider(Provider):
+    name = "openclaw-npm-plugin-packages"
+    family = "agents"
+    description = "OpenClaw managed npm plugin packages"
+    platforms = ("darwin", "linux")
+    risk = Risk.DANGEROUS
+    details = (
+        "Sizes OpenClaw's managed npm store, including the legacy shared node_modules "
+        "and current per-plugin projects. Reports one advice-only entry per store."
+    )
+
+    def discover(self) -> list[Entry]:
+        stores = _openclaw.npm_plugin_stores()
+        advice = AdviceAction(
+            "OpenClaw loads installed plugins and their dependencies from this store. "
+            "Leave these files for OpenClaw to manage."
+        )
+        entries: list[Entry] = []
+        # One walk per store covers both layouts and counts shared hard links once.
+        for store, sizing in zip(stores, size_many(stores), strict=True):
+            entry = _path_entry(
+                self,
+                store,
+                id_=str(store),
+                label="OpenClaw npm plugin packages",
+                risk=self.risk,
+                actions=(advice,),
+                reclaimable=False,
+                sizing=sizing,
+            )
+            if entry is not None:
+                entries.append(entry)
+        return entries
+
+
 class OpenClawTranscriptBackupsProvider(Provider):
     name = "openclaw-transcript-backups"
     family = "agents"
@@ -640,7 +668,7 @@ class OpenClawTranscriptBackupsProvider(Provider):
     def discover(self) -> list[Entry]:
         entries: list[Entry] = []
         seen_directories: set[str] = set()
-        for state in _openclaw_state_dirs():
+        for state in _openclaw.state_directories():
             agents = state / "agents"
             if agents.is_symlink():
                 continue
