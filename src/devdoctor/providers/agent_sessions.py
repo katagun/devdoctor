@@ -23,6 +23,7 @@ import stat as stat_mod
 import time
 import tomllib
 from collections.abc import Iterable, Iterator
+from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -447,9 +448,20 @@ class OpenCodeSessionsProvider(Provider):
 
     def _session_mtimes(self, db: Path) -> list[float] | None:
         """Epoch seconds of each session's last update, read-only; None when unreadable."""
+        uri = f"{db.absolute().as_uri()}?mode=ro"
         try:
-            with sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=2.0) as conn:
-                rows = conn.execute("SELECT time_updated FROM session").fetchall()
+            with closing(sqlite3.connect(uri, uri=True, timeout=2.0)) as conn:
+                # Read the schema and timestamps from the same snapshot during migration.
+                conn.execute("BEGIN")
+                has_v2 = conn.execute(
+                    "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'session_v2'"
+                ).fetchone()
+                query = (
+                    "SELECT time_updated FROM session_v2"
+                    if has_v2
+                    else "SELECT time_updated FROM session"
+                )
+                rows = conn.execute(query).fetchall()
         except sqlite3.Error as exc:
             self.diagnostics.append(
                 f"{self.name}: could not read the session table ({exc}); sizes only"

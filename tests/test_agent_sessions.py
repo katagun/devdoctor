@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import sqlite3
 import time
+from contextlib import closing
 from pathlib import Path
 
 import click.testing
@@ -279,28 +280,30 @@ def test_claude_code_session_is_transcript_plus_sibling_directory(
 # --- OpenCode -----------------------------------------------------------------
 
 
-def _opencode_db(home: Path, updated_days: list[float]) -> Path:
+def _opencode_db(home: Path, table: str, updated_days: list[float]) -> Path:
     db = home / ".local" / "share" / "opencode" / "opencode.db"
-    db.parent.mkdir(parents=True)
-    with sqlite3.connect(db) as conn:
-        conn.execute("CREATE TABLE session (id TEXT PRIMARY KEY, time_updated INTEGER NOT NULL)")
+    db.parent.mkdir(parents=True, exist_ok=True)
+    with closing(sqlite3.connect(db)) as conn, conn:
+        conn.execute(f"CREATE TABLE {table} (id TEXT PRIMARY KEY, time_updated INTEGER NOT NULL)")
         now_ms = int(time.time() * 1000)
         conn.executemany(
-            "INSERT INTO session VALUES (?, ?)",
+            f"INSERT INTO {table} VALUES (?, ?)",
             [(f"s{i}", now_ms - int(d * DAY * 1000)) for i, d in enumerate(updated_days)],
         )
     return db
 
 
+@pytest.mark.parametrize("table", ["session", "session_v2"])
 def test_opencode_counts_sessions_read_only_and_never_offers_the_database(
-    tmp_path: Path, monkeypatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, table: str
 ) -> None:
     monkeypatch.delenv("DEVDOCTOR_SESSION_RETENTION_DAYS", raising=False)
     monkeypatch.delenv("XDG_DATA_HOME", raising=False)
     home = tmp_path / "home"
     monkeypatch.setenv("HOME", str(home))
-    db = _opencode_db(home, [2, 95, 400])
+    db = _opencode_db(home, table, [2, 95, 400])
     before = db.read_bytes()
+    files_before = set(db.parent.iterdir())
 
     provider = OpenCodeSessionsProvider(FakeShell())
     (entry,) = provider.discover()
@@ -313,6 +316,52 @@ def test_opencode_counts_sessions_read_only_and_never_offers_the_database(
     assert "VACUUM" in message
     assert provider.diagnostics == []
     assert db.read_bytes() == before
+    assert set(db.parent.iterdir()) == files_before
+
+
+def test_opencode_prefers_session_v2_when_both_tables_exist(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("DEVDOCTOR_SESSION_RETENTION_DAYS", raising=False)
+    monkeypatch.delenv("XDG_DATA_HOME", raising=False)
+    home = tmp_path / "home ?#"
+    monkeypatch.setenv("HOME", str(home))
+    _opencode_db(home, "session", [120, 140, 150])
+    db = _opencode_db(home, "session_v2", [2, 3])
+    provider = OpenCodeSessionsProvider(FakeShell())
+
+    [entry] = provider.discover()
+
+    assert entry.path == db
+    [advice] = entry.cleanup_actions()
+    assert isinstance(advice, AdviceAction)
+    assert advice.message.startswith("2 sessions, 0 untouched for 90 days or more.")
+    assert provider.diagnostics == []
+
+
+def test_opencode_counts_committed_wal_rows_without_changing_database(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("DEVDOCTOR_SESSION_RETENTION_DAYS", raising=False)
+    monkeypatch.delenv("XDG_DATA_HOME", raising=False)
+    db = _opencode_db(tmp_path / "home", "session_v2", [2])
+    wal = db.with_name(f"{db.name}-wal")
+    provider = OpenCodeSessionsProvider(FakeShell())
+    with closing(sqlite3.connect(db)) as writer:
+        assert writer.execute("PRAGMA journal_mode = WAL").fetchone() == ("wal",)
+        with writer:
+            writer.execute(
+                "INSERT INTO session_v2 VALUES (?, ?)",
+                ("older", int((time.time() - 120 * DAY) * 1000)),
+            )
+        before = db.read_bytes(), wal.read_bytes()
+        [entry] = provider.discover()
+        assert (db.read_bytes(), wal.read_bytes()) == before
+
+    [advice] = entry.cleanup_actions()
+    assert isinstance(advice, AdviceAction)
+    assert advice.message.startswith("2 sessions, 1 untouched for 90 days or more.")
+    assert provider.diagnostics == []
 
 
 def test_opencode_unreadable_database_is_still_sized(tmp_path: Path, monkeypatch) -> None:
