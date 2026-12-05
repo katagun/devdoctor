@@ -34,6 +34,7 @@ def _payload(path: Path) -> None:
         ("codex-desktop-artifact-sessions", "desktop-apps", Risk.DANGEROUS),
         ("codex-desktop-component-data", "desktop-apps", Risk.DANGEROUS),
         ("codex-desktop-update-staging", "desktop-apps", Risk.DANGEROUS),
+        ("codex-app-server-daemon-packages", "agents", Risk.DANGEROUS),
         ("codex-cli-storage", "agents", Risk.DANGEROUS),
         ("codex-runtimes-cache", "agents", Risk.RECLAIMABLE),
         ("exo-event-log", "local-ai", Risk.DANGEROUS),
@@ -275,6 +276,36 @@ def test_codex_desktop_update_staging_is_advice_only(
     assert isinstance(advice, AdviceAction)
     assert "app menu" in advice.message
     assert "Check for Updates" in advice.message
+
+
+@pytest.mark.parametrize("configured", [False, True], ids=["default", "CODEX_HOME"])
+def test_codex_app_server_daemon_packages_count_releases_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, configured: bool
+) -> None:
+    home = tmp_path / "home"
+    default = home / ".codex"
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.delenv("CODEX_HOME", raising=False)
+    codex = default
+    if configured:
+        codex = tmp_path / "custom Codex [home]"
+        monkeypatch.setenv("CODEX_HOME", str(codex))
+        _payload(default / "packages/app-server-daemon/releases/default-only")
+
+    packages = codex / "packages/app-server-daemon"
+    older = packages / "releases/0.172.0"
+    latest = packages / "releases/0.174.0"
+    _payload(older / "bin")
+    _payload(latest / "bin")
+    _payload(codex / "packages/standalone/releases/0.174.0")
+    (packages / "current").symlink_to(latest.relative_to(packages), target_is_directory=True)
+
+    [entry] = _provider("codex-app-server-daemon-packages").discover()
+    assert entry.path == packages
+    assert entry.footprint_bytes == 2 * 512
+    assert entry.reclaimable_bytes is None
+    [advice] = entry.cleanup_actions()
+    assert isinstance(advice, AdviceAction)
 
 
 @pytest.mark.parametrize("configured", [False, True])
