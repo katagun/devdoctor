@@ -198,6 +198,40 @@ async def test_runner_multi_entry_attributes_events_to_correct_entry():
     await asyncio.wait_for(task, timeout=1)
 
 
+async def test_refresh_scope_includes_failed_commands_and_excludes_skipped_providers():
+    rep = _report(
+        _e("attempted", "attempted:1", 100, recipe=["cache-prune"]),
+        _e("skipped", "skipped:2", 200, recipe=["skip-me"]),
+    )
+    refreshed: list[frozenset[str]] = []
+
+    async def fake_run_line(argv: tuple[str, ...]) -> ShellResult:
+        assert argv == ("cache-prune",)
+        return ShellResult(1, "", "failed after changing the cache")
+
+    def refresh(names: frozenset[str]) -> dict:
+        refreshed.append(names)
+        return {"providers": list(names), "entries": [], "started_at": None}
+
+    runner = CleanupRunner(
+        report=rep,
+        opts=CleanupOpts(execute=True),
+        run_line=fake_run_line,
+        refresh_providers=refresh,
+    )
+    task = asyncio.create_task(runner.run())
+    for entry, choice in zip(rep.entries, ("y", "n"), strict=True):
+        assert (await runner.events.get())["event"] == "prompt"
+        await runner.answer_prompt(entry.id, choice)
+    assert (await runner.events.get())["event"] == "awaiting_confirm"
+    await runner.answer_confirm(True)
+
+    done = (await _events_until_done(runner))[-1]["data"]
+    assert refreshed == [frozenset({"attempted"})]
+    assert done["provider_refresh"]["providers"] == ["attempted"]
+    assert {result.status for result in await task} == {"error", "skipped"}
+
+
 def _worktree_owner() -> Entry:
     path = "/p/wt/feature"
     return Entry(

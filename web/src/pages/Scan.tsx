@@ -18,7 +18,7 @@ import { useSelectedProviders } from "@/hooks/useSelectedProviders";
 import { cadenceMs, useSettings } from "@/hooks/useSettings";
 import { useCountdown } from "@/hooks/useCountdown";
 import { useScanETA } from "@/hooks/useScanETA";
-import { countNoun, humanBytes, RiskValue, timeAgo } from "@/lib/format";
+import { countNoun, formatReclaimEstimate, humanBytes, RiskValue, timeAgo } from "@/lib/format";
 import { diskProviderParam, diskScanReady } from "@/lib/providerFilters";
 import { filterByAge, filterByRisk, formatCoverage, partitionByMinSize } from "@/lib/scanRows";
 
@@ -110,9 +110,7 @@ export default function Scan() {
     () => selectedRows.reduce((a, b) => a + (b.reclaimable_bytes ?? 0), 0),
     [selectedRows],
   );
-  const unknownSelected = selectedRows.filter(
-    (row) => row.reclaimable_bytes === null,
-  ).length;
+  const unknownSelected = selectedRows.some((row) => row.reclaimable_bytes === null);
 
   // Stable identity so the memoised CacheTable rows don't all re-render when an
   // unrelated bit of Scan state changes; pairs with virtualization to keep large
@@ -288,8 +286,8 @@ export default function Scan() {
       <div className="px-4 py-3 bg-bg-elev-1 border-t border-border flex justify-between items-center">
         <span className="font-mono text-[11px] text-text-dim">
           {selectedRows.length} selected ·{" "}
-          <b className="text-text">~{humanBytes(totalSelected)}</b> estimated reclaimable
-          {unknownSelected > 0 ? ` + ${unknownSelected} unknown` : ""}
+          <b className="text-text">{formatReclaimEstimate(totalSelected, unknownSelected)}</b>{" "}
+          estimated reclaimable
         </span>
         <button
           disabled={selectedRows.length === 0}

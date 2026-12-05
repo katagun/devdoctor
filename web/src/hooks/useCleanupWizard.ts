@@ -8,7 +8,16 @@ import type {
   WizardState,
 } from "@/components/CleanupWizard/CleanupWizardState";
 import { recordRemoval, removalFrom } from "@/lib/cleanupRemovals";
-import { applyRemovals, type ScanResult } from "@/lib/scanRows";
+import {
+  applyCleanupUpdates, toScanRow, type CleanupUpdate, type ScanResponseEntry, type ScanResult,
+} from "@/lib/scanRows";
+
+interface ProviderRefresh {
+  providers: string[];
+  entries: ScanResponseEntry[];
+  started_at: string | null;
+  removed_paths?: string[];
+}
 
 type Action =
   | { type: "START_REQUESTED" }
@@ -25,6 +34,7 @@ type Action =
       status: ExecuteProgressEntry["status"];
       freed_bytes: number;
       bytes_verified?: boolean;
+      estimate_unknown?: boolean;
       message?: string;
     }
   | {
@@ -109,6 +119,7 @@ export function reducer(state: WizardState, action: Action): WizardState {
             status: action.status,
             freed_bytes: action.freed_bytes,
             bytes_verified: action.bytes_verified,
+            estimate_unknown: action.estimate_unknown,
             message: action.message,
             consoleLines: prev?.consoleLines ?? [],
           },
@@ -246,6 +257,29 @@ export function useCleanupWizard({
     const resetDashboardSummary = () => {
       if (attemptedCommand) void queryClient.resetQueries({ queryKey: ["dashboard", "disk-summary"] });
     };
+    const updateScans = (refresh: ProviderRefresh | undefined, results: CleanupResult[]) => {
+      const at = Date.parse(refresh?.started_at ?? "") || Date.now();
+      const update: CleanupUpdate | null = refresh
+        ? {
+            at,
+            ids: [],
+            paths: refresh.removed_paths ?? [],
+            refresh: { providers: refresh.providers, rows: refresh.entries.map(toScanRow) },
+          }
+        : removalFrom(results, entriesRef.current, at);
+      if (!update || (!update.ids.length && !update.paths.length && !update.refresh?.providers.length)) return;
+      // An in-flight scan can still return the old rows. Apply the same update
+      // when it lands, and keep the cadence timestamp of each existing cache.
+      recordRemoval(queryClient, update);
+      for (const query of queryClient.getQueryCache().findAll({ queryKey: ["scan"] })) {
+        const data = query.state.data as ScanResult | undefined;
+        if (!data || Date.parse(data.startedAt ?? "") > at) continue;
+        const next = applyCleanupUpdates(data, [update], query.queryKey[1] ?? {});
+        if (next !== data) {
+          queryClient.setQueryData(query.queryKey, next, { updatedAt: query.state.dataUpdatedAt });
+        }
+      }
+    };
     es.addEventListener("prompt", (e) => {
       const d = parseEvent(e as MessageEvent);
       dispatch({
@@ -286,6 +320,7 @@ export function useCleanupWizard({
         status: (d.status as ExecuteProgressEntry["status"]) ?? "ok",
         freed_bytes: Number(d.freed_bytes ?? 0),
         bytes_verified: Boolean(d.bytes_verified),
+        estimate_unknown: d.estimate_unknown === true,
         message: d.message as string | undefined,
       });
     });
@@ -307,26 +342,7 @@ export function useCleanupWizard({
       es.close();
       if (esRef.current === es) esRef.current = null;
       resetDashboardSummary();
-      // What the cleanup removed leaves every cached scan now, and a scan still
-      // running drops it when it lands (useScan), so nothing needs a full rescan:
-      // that rescan was how two identical scans ended up running at once.
-      const removal = removalFrom(results, entriesRef.current, Date.now());
-      if (removal) {
-        recordRemoval(queryClient, removal);
-        // Patch each cached scan in place rather than setQueriesData: that stamps
-        // dataUpdatedAt: Date.now() on every match, restarting the cadence's reuse
-        // window even for a scan this removal never touched.
-        for (const query of queryClient.getQueryCache().findAll({ queryKey: ["scan"] })) {
-          const data = query.state.data as ScanResult | undefined;
-          if (!data) continue;
-          const next = applyRemovals(data, [removal]);
-          if (next !== data) {
-            queryClient.setQueryData(query.queryKey, next, {
-              updatedAt: query.state.dataUpdatedAt,
-            });
-          }
-        }
-      }
+      updateScans(d.provider_refresh as ProviderRefresh | undefined, results);
       queryClient.invalidateQueries({ queryKey: ["history"] });
       queryClient.invalidateQueries({ queryKey: ["disk-usage"] });
       onSuccessRef.current?.(results);
@@ -340,6 +356,7 @@ export function useCleanupWizard({
       es.close();
       if (esRef.current === es) esRef.current = null;
       resetDashboardSummary();
+      updateScans(d.provider_refresh as ProviderRefresh | undefined, []);
       // The job_error path also wrote an audit entry; refresh history.
       queryClient.invalidateQueries({ queryKey: ["history"] });
     });

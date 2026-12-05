@@ -67,6 +67,36 @@ describe("SummaryStep", () => {
     expect(line).toHaveTextContent("-95.4M");
   });
 
+  it("shows unknown estimated reclaim separately from measured free space", () => {
+    renderSummary({
+      results: [{ entry_id: ROW.id, status: "ok", freed_bytes: 0, estimate_unknown: true }],
+      estimatedReclaimedBytes: 0,
+      freeBeforeBytes: 10_000_000,
+      freeAfterBytes: 12_000_000,
+    });
+    expect(screen.getAllByText("Unknown")).toHaveLength(2);
+    expect(screen.getByText(/estimated reclaimed/i)).not.toHaveTextContent("~0B");
+    expect(screen.getByText(/free space/i)).toHaveTextContent("+1.9M");
+  });
+
+  it("keeps the known amount visible alongside an unknown estimate", () => {
+    renderSummary({
+      results: [
+        ...DONE.results!,
+        { entry_id: "pnpm-store:store", status: "ok", freed_bytes: 0, estimate_unknown: true },
+      ],
+    });
+    expect(screen.getByText(/estimated reclaimed/i)).toHaveTextContent("~16.9G + Unknown");
+  });
+
+  it("shows a known zero as zero", () => {
+    renderSummary({
+      results: [{ entry_id: ROW.id, status: "ok", freed_bytes: 0 }],
+      estimatedReclaimedBytes: 0,
+    });
+    expect(screen.getByText(/estimated reclaimed/i)).toHaveTextContent("~0B");
+  });
+
   it("warns that snapshots may hold the space, and links to them", () => {
     renderSummary({
       freeBeforeBytes: 35_800_000_000,

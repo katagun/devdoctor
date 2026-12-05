@@ -2,17 +2,16 @@ import { AlertTriangle, LoaderCircle, Play } from "lucide-react";
 import { NavIcon } from "@/components/NavIcon";
 import { RiskBadge } from "@/components/RiskBadge";
 import { ProviderIcon } from "@/components/ProviderIcon";
-import { humanBytes, parseRecipeHint } from "@/lib/format";
+import { formatReclaimEstimate, humanBytes, parseRecipeHint } from "@/lib/format";
 import { useWizardContext } from "./CleanupWizardState";
 
 export function ReviewStep() {
   const { state, toggleEnabled, startJob } = useWizardContext();
-  const enabledTotal = state.entries
-    .filter((e) => state.enabled.has(e.id))
-    .reduce((a, b) => a + (b.reclaimable_bytes ?? 0), 0);
-  const unknownEstimates = state.entries.filter(
-    (e) => state.enabled.has(e.id) && e.reclaimable_bytes === null,
-  ).length;
+  const enabledEntries = state.entries.filter((entry) => state.enabled.has(entry.id));
+  const estimate = formatReclaimEstimate(
+    enabledEntries.reduce((sum, entry) => sum + (entry.reclaimable_bytes ?? 0), 0),
+    enabledEntries.some((entry) => entry.reclaimable_bytes === null),
+  );
 
   return (
     <div className="flex flex-col h-full font-mono text-[11px]">
@@ -120,9 +119,8 @@ export function ReviewStep() {
             <b className="text-text">
               {state.enabled.size} of {state.entries.length}
             </b>{" "}
-            enabled · <b className="text-risk-safe">~{humanBytes(enabledTotal)}</b>{" "}
+            enabled · <b className="text-risk-safe">{estimate}</b>{" "}
             estimated reclaimable
-            {unknownEstimates > 0 ? ` + ${unknownEstimates} unknown` : ""}
           </span>
         )}
         <button

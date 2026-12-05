@@ -8,6 +8,7 @@ import {
   PROJECT_PROVIDER,
   STORE_LABEL,
   cachePath,
+  fixtureEnv,
   nodeModulesPath,
 } from "./fixture";
 
@@ -194,5 +195,41 @@ test("a finished cleanup drops its row without another scan", async ({ page }) =
     // The specs after this one expect the fixture as serve.ts built it.
     fs.mkdirSync(path.join(nodeModulesPath(), "pkg"), { recursive: true });
     fs.writeFileSync(path.join(nodeModulesPath(), "pkg", "index.js"), Buffer.alloc(NODE_MODULES_BYTES, 2));
+  }
+});
+
+test("pruning an unknown-size reclaim refreshes the remaining store footprint", async ({ page }) => {
+  const store = path.join(fixtureEnv().HOME, "pnpm-store");
+  fs.mkdirSync(store);
+  fs.writeFileSync(path.join(store, "kept.bin"), Buffer.alloc(4 * 1024 * 1024, 1));
+  fs.writeFileSync(path.join(store, "prunable.bin"), Buffer.alloc(8 * 1024 * 1024, 2));
+  try {
+    await page.goto("/disk");
+    const checkbox = page.getByRole("checkbox", { name: /^select pnpm-store / });
+    const row = checkbox.locator("..");
+    await expect(row).toContainText("12.0M");
+    const scans: string[] = [];
+    page.on("request", (request) => {
+      if (/\/api\/(disk\/)?scan(\?|$)/.test(request.url())) scans.push(request.url());
+    });
+
+    await checkbox.check();
+    await expect(page.getByText(/^1 selected/)).toContainText("Unknown");
+    await page.getByRole("button", { name: "clean up 1 item", exact: true }).click();
+    await expect(page.getByText(/enabled · Unknown/)).toBeVisible();
+    await page.getByRole("button", { name: "execute", exact: true }).click();
+    await page.getByRole("button", { name: "[y]" }).click();
+    await page.getByRole("button", { name: "yes, execute" }).click();
+    await expect(page.getByText(/Estimated reclaimed/)).toContainText("Unknown");
+    await expect(page.getByText(/Free space/)).toBeVisible();
+    await page.getByRole("button", { name: "done", exact: true }).click();
+
+    await expect(row).toContainText("4.0M");
+    await expect(page.getByText(`${PROJECT_NAME}/node_modules`)).toBeVisible();
+    expect(fs.existsSync(path.join(store, "kept.bin"))).toBe(true);
+    expect(fs.existsSync(path.join(store, "prunable.bin"))).toBe(false);
+    expect(scans).toEqual([]);
+  } finally {
+    fs.rmSync(store, { recursive: true, force: true });
   }
 });

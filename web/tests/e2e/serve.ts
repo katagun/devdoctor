@@ -22,6 +22,14 @@ for (const tool of ["ps", "sysctl", "vm_stat", "rm"]) {
   const found = Bun.which(tool);
   if (found !== null) fs.symlinkSync(found, path.join(bin, tool));
 }
+// The Disk prune test creates this store only for the duration of its run.
+fs.writeFileSync(path.join(bin, "pnpm"), `#!/bin/sh
+case "$1 $2" in
+  "store path") printf '%s\\n' "$HOME/pnpm-store" ;;
+  "store prune") rm -f "$HOME/pnpm-store/prunable.bin" ;;
+  *) exit 1 ;;
+esac
+`, { mode: 0o755 });
 // With no `docker` on PATH the docker provider falls back to Docker Desktop's CLI
 // at a fixed path, which reaches a real daemon; the empty value turns that off.
 const serverEnv: NodeJS.ProcessEnv = {
