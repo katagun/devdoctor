@@ -509,6 +509,7 @@ always wins.
 | `codex-cli-storage` | `computer-use`, `plugins`, `cache`, and `.tmp` under `CODEX_HOME` (default `~/.codex`), sized for advice only | dangerous |
 | `codex-app-server-daemon-packages` | Managed daemon packages under `CODEX_HOME/packages/app-server-daemon` on macOS and Linux, sized for advice only | dangerous |
 | `codex-runtime-state` | Codex's `state_5.sqlite` database and its WAL and SHM sidecars, sized as one advice-only entry on macOS and Linux | dangerous |
+| `grok-build-cli-binaries` | Managed Grok Build CLI binaries under `$GROK_HOME/downloads` on macOS and Linux, sized for advice only | dangerous |
 | `codex-runtimes-cache`, `exo-models` | Codex CLI downloaded runtimes, exo model weights | reclaimable |
 | `exo-event-log` | exo's `event_log` directory on macOS and Linux, sized as one advice-only entry | dangerous |
 | `git-worktrees` | Linked worktrees whose branches are fully integrated (anything else: advice) | reclaimable |
@@ -615,6 +616,16 @@ when set, or checks `.openclaw` and `.openclaw-*` under `OPENCLAW_HOME`
 or your home directory. It reports only the repair copies. OpenClaw saves
 original conversation data in these copies when it repairs a transcript,
 so the provider offers advice only. [OpenClaw's transcript repair](https://github.com/openclaw/openclaw/blob/v2026.5.7/src/agents/session-file-repair.ts)
+
+## Check Grok Build CLI binaries
+
+Run `devdoctor scan --provider grok-build-cli-binaries --json` to measure
+versioned `agent-host` binaries installed in `~/.grok/downloads` or
+`$GROK_HOME/downloads` when `GROK_HOME` is set. The scan reports one
+advice-only entry per physical binary. It skips symlinked launchers such as
+`grok`, `agent-host`, and `cursor-agent`, which can point to the same file.
+Leave installed versions for Grok Build to manage.
+[Grok Build CLI](https://docs.grok.com/build/whats-new)
 
 ## Check OpenCode diagnostic logs
 

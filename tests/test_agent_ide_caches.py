@@ -37,6 +37,7 @@ def _payload(path: Path) -> None:
         ("codex-app-server-daemon-packages", "agents", Risk.DANGEROUS),
         ("codex-cli-storage", "agents", Risk.DANGEROUS),
         ("codex-runtimes-cache", "agents", Risk.RECLAIMABLE),
+        ("grok-build-cli-binaries", "agents", Risk.DANGEROUS),
         ("exo-event-log", "local-ai", Risk.DANGEROUS),
         ("exo-models", "local-ai", Risk.RECLAIMABLE),
     ],
@@ -334,3 +335,56 @@ def test_codex_cli_reports_only_selected_directories_as_advice(
         assert entry.reclaimable_bytes is None
         [advice] = entry.cleanup_actions()
         assert isinstance(advice, AdviceAction)
+
+
+@pytest.mark.parametrize("configured", [False, True], ids=["default", "GROK_HOME"])
+def test_grok_build_cli_counts_each_installed_binary_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, configured: bool
+) -> None:
+    home = tmp_path / "home"
+    default = home / ".grok"
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.delenv("GROK_HOME", raising=False)
+    grok_home = default
+    if configured:
+        grok_home = tmp_path / "custom Grok [home]"
+        monkeypatch.setenv("GROK_HOME", str(grok_home))
+        (default / "downloads").mkdir(parents=True)
+        (default / "downloads/agent-host-2.0.7-macos-aarch64").write_bytes(b"x" * 512)
+
+    downloads = grok_home / "downloads"
+    downloads.mkdir(parents=True)
+    active = downloads / "agent-host-2.0.9-macos-aarch64"
+    older = downloads / "agent-host-2.0.8-linux-x86_64"
+    active.write_bytes(b"x" * 512)
+    older.write_bytes(b"x" * 512)
+    (downloads / "agent-host-2.1.0-macos-aarch64").hardlink_to(active)
+    (downloads / "agent-host-2.0.9-macos-aarch64.new.123").write_bytes(b"x" * 512)
+    (downloads / "agent-host-2.0.9-macos-aarch64.zst").write_bytes(b"x" * 512)
+    (downloads / "agent-host-2.2.0-linux-aarch64").mkdir()
+    unrelated = tmp_path / "unrelated"
+    unrelated.write_bytes(b"x" * 512)
+    (downloads / "agent-host-2.3.0-linux-aarch64").symlink_to(unrelated)
+
+    grok_bin = grok_home / "bin"
+    grok_bin.mkdir()
+    (grok_bin / "agent-host").symlink_to(Path("..") / "downloads" / active.name)
+    (grok_bin / "grok").symlink_to("agent-host")
+    launchers = home / ".local/bin"
+    launchers.mkdir(parents=True)
+    (launchers / "agent-host").symlink_to(grok_bin / "agent-host")
+    (launchers / "grok").symlink_to(grok_bin / "grok")
+    (launchers / "cursor-agent").symlink_to("agent-host")
+
+    shell = FakeShell()
+    provider = next(p for p in load_providers(shell) if p.name == "grok-build-cli-binaries")
+    entries = provider.discover()
+    assert {entry.path for entry in entries} == {active, older}
+    assert sum(entry.footprint_bytes or 0 for entry in entries) == 1024
+    for entry in entries:
+        assert entry.risk is Risk.DANGEROUS
+        assert entry.reclaimable_bytes is None
+        assert entry.recipe == []
+        [advice] = entry.cleanup_actions()
+        assert isinstance(advice, AdviceAction)
+    assert not shell.calls

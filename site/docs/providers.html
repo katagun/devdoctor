@@ -60,6 +60,7 @@
 <tr><td><code>codex-cli-storage</code></td><td><code>computer-use</code>, <code>plugins</code>, <code>cache</code>, and <code>.tmp</code> under <code>CODEX_HOME</code> (default <code>~/.codex</code>), sized for advice only</td></tr>
 <tr><td><code>codex-app-server-daemon-packages</code></td><td>Managed daemon packages under <code>CODEX_HOME/packages/app-server-daemon</code> on macOS and Linux, sized for advice only</td></tr>
 <tr><td><code>codex-runtime-state</code></td><td>Codex's <code>state_5.sqlite</code> database and its WAL and SHM sidecars, sized as one advice-only entry on macOS and Linux</td></tr>
+<tr><td><code>grok-build-cli-binaries</code></td><td>Managed Grok Build CLI binaries under <code>$GROK_HOME/downloads</code> on macOS and Linux, sized for advice only</td></tr>
 <tr><td><code>exo-event-log</code></td><td>exo's <code>event_log</code> directory on macOS and Linux, sized as one advice-only entry</td></tr>
 <tr><td><code>codex-sessions</code>, <code>claude-code-sessions</code></td><td>Agent transcripts in age buckets; only buckets past the 90-day retention floor are offered, one session at a time</td></tr>
 <tr><td><code>openclaw-gateway-logs</code></td><td>Gateway service logs, dated structured logs, and numbered archives in known OpenClaw log directories. Advice only.</td></tr>
@@ -106,6 +107,10 @@ devdoctor scan --provider codex-desktop-component-data --json</code></pre>
 <h2>Check OpenClaw transcript backups</h2>
 <pre><code>devdoctor scan --provider openclaw-transcript-backups --json</code></pre>
 <p>The provider measures files named <code>&lt;session&gt;.jsonl.bak-&lt;pid&gt;-&lt;timestamp&gt;</code> in the standard <code>agents/&lt;agent&gt;/sessions</code> layout. It uses <code>OPENCLAW_STATE_DIR</code> when set, or checks <code>.openclaw</code> and <code>.openclaw-*</code> under <code>OPENCLAW_HOME</code> or your home directory. These copies can hold original conversation data, so the provider offers advice only. See <a href="https://github.com/openclaw/openclaw/blob/v2026.5.7/src/agents/session-file-repair.ts">OpenClaw's transcript repair</a>.</p>
+
+<h2>Check Grok Build CLI binaries</h2>
+<pre><code>devdoctor scan --provider grok-build-cli-binaries --json</code></pre>
+<p>The provider measures versioned <code>agent-host</code> binaries installed in <code>~/.grok/downloads</code> or <code>$GROK_HOME/downloads</code> when <code>GROK_HOME</code> is set. The scan reports one advice-only entry per physical binary. It skips symlinked launchers such as <code>grok</code>, <code>agent-host</code>, and <code>cursor-agent</code>, which can point to the same file. Leave installed versions for Grok Build to manage. <a href="https://docs.grok.com/build/whats-new">Grok Build CLI</a></p>
 
 <h2>Check OpenCode diagnostic logs</h2>
 <pre><code>devdoctor scan --provider opencode-logs --json</code></pre>
