@@ -9,6 +9,20 @@ See [RELEASING.md](RELEASING.md) for the release process.
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-04
+
+### Added
+
+- **OpenClaw transcript repair backups.** The scan reports legacy repair
+  copies as one advice-only footprint per agent's sessions directory.
+  ([#206](https://github.com/katagun/devdoctor/pull/206))
+- **Codex runtime state.** The scan reports `state_5.sqlite` and its WAL
+  and SHM sidecars as one advice-only footprint, following Codex's
+  SQLite path settings. ([#205](https://github.com/katagun/devdoctor/pull/205))
+- **exo event logs.** The scan reports the event-log directory as one
+  advice-only footprint and follows exo's macOS and Linux data paths.
+  ([#204](https://github.com/katagun/devdoctor/pull/204))
+
 ## [0.4.0] - 2026-12-04
 
 ### Added
@@ -549,7 +563,8 @@ See [RELEASING.md](RELEASING.md) for the release process.
 - **Supply-chain hardening** — third-party GitHub Actions are pinned to commit
   SHAs, and CodeQL plus Dependabot keep code and dependencies under watch.
 
-[Unreleased]: https://github.com/katagun/devdoctor/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/katagun/devdoctor/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/katagun/devdoctor/releases/tag/v0.5.0
 [0.4.0]: https://github.com/katagun/devdoctor/releases/tag/v0.4.0
 [0.3.0]: https://github.com/katagun/devdoctor/releases/tag/v0.3.0
 [0.2.0]: https://github.com/katagun/devdoctor/releases/tag/v0.2.0
