@@ -525,6 +525,7 @@ always wins.
 | `ollama`, `huggingface-hub`, `lm-studio-models`, `gpt4all-models`, `jan-models`, `msty-models`, and other `*-models` / `*-cache` AI providers | Local model weights and inference caches | reclaimable |
 | `codex-sessions`, `claude-code-sessions` | Agent transcripts grouped into age buckets (under 30 days, 30 to 90, 90 to 180, 180 to 365, over a year); a bucket untouched for the retention floor (90 days, `DEVDOCTOR_SESSION_RETENTION_DAYS`, never under 30) is offered one session at a time, younger buckets are shown and never offered | reclaimable / dangerous |
 | `openclaw-gateway-logs` | Gateway service logs, dated structured logs, and numbered archives in known OpenClaw log directories. Advice only. | dangerous |
+| `openclaw-npm-plugin-packages` | OpenClaw's managed npm plugin packages and dependencies on macOS and Linux, sized for advice only | dangerous |
 | `openclaw-transcript-backups` | OpenClaw's legacy transcript-repair backups, one advice-only entry per agent's sessions directory | dangerous |
 | `opencode-sessions` | OpenCode's session database with read-only age counts from the legacy `session` or newer `session_v2` table | dangerous |
 | `opencode-logs` | OpenCode diagnostic logs, sized for advice only on macOS and Linux | dangerous |
@@ -597,6 +598,15 @@ standard state and profile directories under `OPENCLAW_HOME` or your home.
 On macOS it also checks `~/Library/Logs/openclaw`. Gateway stdout and stderr
 can stay open for writes. OpenClaw manages size-based rotation for its
 structured logs. See [OpenClaw logging](https://docs.openclaw.ai/logging).
+
+Run `devdoctor scan --provider openclaw-npm-plugin-packages --json` to measure
+OpenClaw's managed `npm/` store. DevDoctor uses `OPENCLAW_STATE_DIR` when set
+or checks `.openclaw` and `.openclaw-*` under `OPENCLAW_HOME` or your home
+directory. One advice-only entry per store includes the legacy shared
+`npm/node_modules` and current per-plugin projects under `npm/projects`.
+Files shared by hard links within a store are counted once. Generic project
+dependency cleanup skips the managed stores because OpenClaw loads plugins from
+them. [OpenClaw plugin dependency resolution](https://docs.openclaw.ai/plugins/dependency-resolution)
 
 Run `devdoctor scan --provider openclaw-transcript-backups --json` to measure
 files named `<session>.jsonl.bak-<pid>-<timestamp>` in the standard
