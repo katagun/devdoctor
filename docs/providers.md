@@ -59,6 +59,7 @@ always wins.
 | `ollama`, `huggingface-hub`, `lm-studio-models`, `gpt4all-models`, `jan-models`, `msty-models`, and other `*-models` / `*-cache` AI providers | Local model weights and inference caches | reclaimable |
 | `codex-sessions`, `claude-code-sessions` | Agent transcripts grouped into age buckets (under 30 days, 30 to 90, 90 to 180, 180 to 365, over a year); a bucket untouched for the retention floor (90 days, `DEVDOCTOR_SESSION_RETENTION_DAYS`, never under 30) is offered one session at a time, younger buckets are shown and never offered | reclaimable / dangerous |
 | `openclaw-gateway-logs` | Gateway service logs, dated structured logs, and numbered archives in known OpenClaw log directories. Advice only. | dangerous |
+| `openclaw-transcript-backups` | OpenClaw's legacy transcript-repair backups, one advice-only entry per agent's sessions directory | dangerous |
 | `opencode-sessions` | OpenCode's session database, sessions counted by age read-only; never edited | dangerous |
 | `large-files` | Unusually large files anywhere scanned — user data until you say otherwise | dangerous |
 | `downloads` | `~/Downloads` | dangerous |
@@ -122,6 +123,14 @@ standard state and profile directories under `OPENCLAW_HOME` or your home.
 On macOS it also checks `~/Library/Logs/openclaw`. Gateway stdout and stderr
 can stay open for writes. OpenClaw manages size-based rotation for its
 structured logs. See [OpenClaw logging](https://docs.openclaw.ai/logging).
+
+Run `devdoctor scan --provider openclaw-transcript-backups --json` to measure
+files named `<session>.jsonl.bak-<pid>-<timestamp>` in the standard
+`agents/<agent>/sessions` layout. The provider uses `OPENCLAW_STATE_DIR`
+when set, or checks `.openclaw` and `.openclaw-*` under `OPENCLAW_HOME`
+or your home directory. It reports only the repair copies. OpenClaw saves
+original conversation data in these copies when it repairs a transcript,
+so the provider offers advice only. [OpenClaw's transcript repair](https://github.com/openclaw/openclaw/blob/v2026.5.7/src/agents/session-file-repair.ts)
 
 ## Check exo event logs
 

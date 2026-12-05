@@ -62,6 +62,7 @@
 <tr><td><code>exo-event-log</code></td><td>exo's <code>event_log</code> directory on macOS and Linux, sized as one advice-only entry</td></tr>
 <tr><td><code>codex-sessions</code>, <code>claude-code-sessions</code></td><td>Agent transcripts in age buckets; only buckets past the 90-day retention floor are offered, one session at a time</td></tr>
 <tr><td><code>openclaw-gateway-logs</code></td><td>Gateway service logs, dated structured logs, and numbered archives in known OpenClaw log directories. Advice only.</td></tr>
+<tr><td><code>openclaw-transcript-backups</code></td><td>OpenClaw's legacy transcript-repair backups, one advice-only entry per agent's sessions directory</td></tr>
 <tr><td><code>opencode-sessions</code></td><td>OpenCode's session database, counted by age read-only; never edited</td></tr>
 <tr><td><code>large-files</code></td><td>Unusually large files — user data until you say otherwise</td></tr>
 <tr><td><code>downloads</code></td><td><code>~/Downloads</code></td></tr>
@@ -93,6 +94,10 @@ devdoctor scan --provider codex-desktop-component-data --json</code></pre>
 <h2>Check OpenClaw logs</h2>
 <pre><code>devdoctor scan --provider openclaw-gateway-logs --json</code></pre>
 <p>The provider checks <code>logs/</code> under <code>OPENCLAW_STATE_DIR</code> or the standard state and profile directories under <code>OPENCLAW_HOME</code> or your home. On macOS it also checks <code>~/Library/Logs/openclaw</code>. Gateway stdout and stderr can stay open for writes. See <a href="https://docs.openclaw.ai/logging">OpenClaw logging</a> for structured log rotation.</p>
+
+<h2>Check OpenClaw transcript backups</h2>
+<pre><code>devdoctor scan --provider openclaw-transcript-backups --json</code></pre>
+<p>The provider measures files named <code>&lt;session&gt;.jsonl.bak-&lt;pid&gt;-&lt;timestamp&gt;</code> in the standard <code>agents/&lt;agent&gt;/sessions</code> layout. It uses <code>OPENCLAW_STATE_DIR</code> when set, or checks <code>.openclaw</code> and <code>.openclaw-*</code> under <code>OPENCLAW_HOME</code> or your home directory. These copies can hold original conversation data, so the provider offers advice only. See <a href="https://github.com/openclaw/openclaw/blob/v2026.5.7/src/agents/session-file-repair.ts">OpenClaw's transcript repair</a>.</p>
 
 <h2>Check exo event logs</h2>
 <pre><code>devdoctor scan --provider exo-event-log --json</code></pre>
