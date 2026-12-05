@@ -7,8 +7,15 @@ import stat
 import sys
 from pathlib import Path
 
+from devdoctor.providers.agent_sessions import _opencode_data_dir
 from devdoctor.providers.base import Provider, _stat_kwargs
-from devdoctor.sizer import SizeResult, allocated_bytes, size_many, size_path_detailed
+from devdoctor.sizer import (
+    SizeResult,
+    allocated_bytes,
+    size_file_from_stat,
+    size_many,
+    size_path_detailed,
+)
 from devdoctor.types import (
     AdviceAction,
     CleanupAction,
@@ -673,6 +680,66 @@ class OpenClawTranscriptBackupsProvider(Provider):
             coverage_paths=tuple(files),
             **_stat_kwargs(directory),
         )
+
+
+_OPENCODE_LOG_NAME = re.compile(
+    r"opencode(?:-[A-Za-z0-9._-]+)?\.log|dev\.log|[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{6}\.log"
+)
+
+
+class OpenCodeLogsProvider(Provider):
+    name = "opencode-logs"
+    family = "agents"
+    description = "OpenCode diagnostic logs"
+    platforms = ("darwin", "linux")
+    risk = Risk.DANGEROUS
+    details = (
+        "Sizes current and legacy OpenCode diagnostic logs in its XDG data directory "
+        "as advice-only entries."
+    )
+
+    def discover(self) -> list[Entry]:
+        directory = _opencode_data_dir().absolute() / "log"
+        try:
+            if directory.is_symlink():
+                return []
+            paths = sorted(directory.iterdir())
+        except (FileNotFoundError, NotADirectoryError):
+            return []
+        except OSError:
+            self._note_skipped([directory])
+            return []
+
+        advice = AdviceAction(
+            "OpenCode uses these logs for troubleshooting and may still be appending to them. "
+            "Leave log management to OpenCode."
+        )
+        entries: list[Entry] = []
+        skipped: list[Path] = []
+        for path in paths:
+            if _OPENCODE_LOG_NAME.fullmatch(path.name) is None:
+                continue
+            try:
+                info = path.lstat()
+            except OSError:
+                skipped.append(path)
+                continue
+            if not stat.S_ISREG(info.st_mode):
+                continue
+            entry = _path_entry(
+                self,
+                path,
+                id_=str(path),
+                label=f"OpenCode diagnostic log · {path.name}",
+                risk=self.risk,
+                actions=(advice,),
+                reclaimable=False,
+                sizing=size_file_from_stat(path, info),
+            )
+            if entry is not None:
+                entries.append(entry)
+        self._note_skipped(skipped)
+        return entries
 
 
 class NuGetCacheProvider(Provider):
