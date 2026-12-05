@@ -53,10 +53,25 @@ change, and remaining footprints when available. To share a result, copy
 just the outcome counts and free-space change from the local summary. The
 review link is for opening the preview on the same machine.
 
+## Compare disk usage before and after a task
+
+Capture an explicit baseline when the user wants to measure a task. From
+the affected workspace, run `devdoctor task-disk baseline` and keep its
+printed ID. Add `--worktree PATH` for each linked checkout involved in the
+task. Then run `devdoctor task-disk compare --from BASELINE --json` from
+the same workspace. Use the same `--workspace PATH` on both commands if
+your shell is elsewhere.
+
+Report workspace changes, selected worktree changes, and shared cache
+changes separately. Report missing measurements as **Unknown** and mention
+scope changes. These are changes during the interval. Other processes
+and worktrees can contribute. The user can run the comparison with
+`--details` locally to see the paths. See the [CLI reference](cli-reference.md#devdoctor-task-disk--measure-disk-change-during-a-task).
+
 ## CLI contract for agents
 
 The rest of this page describes direct CLI use. The portable skill offers
-read-only diagnosis and can open a review for the user.
+read-only diagnosis, task disk comparison, and local cleanup review.
 
 ## Capabilities
 

@@ -72,6 +72,14 @@ devdoctor diff --to live             # last snapshot vs. current state</code></p
 <pre><code>devdoctor history                    # past runs, newest first
 devdoctor history 1                  # the newest run, entry by entry</code></pre>
 
+<h2><code>task-disk</code> — measure disk change during a task</h2>
+<pre><code>BASELINE=$(devdoctor task-disk baseline --worktree ../my-task-worktree)
+devdoctor task-disk compare --from "$BASELINE"
+devdoctor task-disk compare --from "$BASELINE" --json
+devdoctor task-disk compare --from "$BASELINE" --details</code></pre>
+<p>Run the comparison from the same workspace. Add <code>--worktree</code> at baseline time for each linked checkout involved. Git worktree discovery requires Git 2.36 or newer. Both commands accept <code>--workspace PATH</code>. DevDoctor measures workspace files and recognized project artifacts, compares selected worktrees separately, and reports changes to shared npm, pip, pnpm, and uv caches in their own section. Repeat <code>--shared-provider ID</code> when capturing the baseline to choose different caches.</p>
+<p>The report calls out overlap, changed scope, and unknown measurements. Other processes can contribute during the interval. DevDoctor keeps the newest 50 local task baselines. Use <code>--json</code> for a compact report without paths or <code>--details</code> to see all changed paths locally.</p>
+
 <h2><code>providers</code> — what is available here</h2>
 <p>Lists registered providers and whether each is available on this machine. See the <a href="providers.html">provider catalogue</a> for paths and cleanup actions.</p>
 

@@ -29,8 +29,11 @@
 <pre><code>devdoctor review --port 8731 --provider pip-cache --provider pnpm-store</code></pre>
 <p>Give the user the printed link, or add <code>--open</code> to open it on request. DevDoctor previews up to two of the largest findings per provider. The link contains an opaque token and lasts up to 15 minutes while that local instance is running. Create a fresh link if it expires or the findings change. Start a stopped UI with <code>devdoctor serve --port 8731</code>.</p>
 <p>The user selects entries and confirms in DevDoctor. Advice and dangerous entries are guidance only. Afterward, the local summary shows outcomes, measured free-space change, and remaining footprints when available. Share just the outcome counts and free-space change if needed.</p>
+<h2>Compare disk usage before and after a task</h2>
+<p>Run <code>devdoctor task-disk baseline</code> from the affected workspace before the task. Add <code>--worktree PATH</code> for each linked checkout involved. Keep the printed ID, then run <code>devdoctor task-disk compare --from BASELINE --json</code> from the same workspace.</p>
+<p>Report workspace, included worktree, and shared cache changes separately. Call out scope changes and unknown measurements. These are observations across the interval. The user can run with <code>--details</code> to see local paths. See the <a href="cli-reference.html">CLI reference</a>.</p>
 <h2>CLI contract for agents</h2>
-<p>The portable skill offers read-only diagnosis and can open a review for the user. The rest of this page describes direct CLI use.</p>
+<p>The portable skill offers read-only diagnosis, task disk comparison, and local cleanup review. The rest of this page describes direct CLI use.</p>
 
 <h2>Capabilities</h2>
 <ul>

@@ -2,10 +2,11 @@ from __future__ import annotations
 
 import contextlib
 import os
+from datetime import datetime
 from pathlib import Path
 
 from devdoctor._storage import default_data_dir
-from devdoctor.types import DiffReport, DiffRow, Report
+from devdoctor.types import DiffReport, DiffRow, Report, SnapshotKind
 
 
 def write_snapshot(report: Report, directory: Path) -> Path:
@@ -14,15 +15,21 @@ def write_snapshot(report: Report, directory: Path) -> Path:
     Filename includes a --<kind>.json suffix so retention (and Snapshot-page
     filtering) can glob without reading contents.
     """
+    return write_snapshot_payload(report.to_json(), report.scanned_at, report.kind, directory)
+
+
+def write_snapshot_payload(
+    payload: str, scanned_at: datetime, kind: SnapshotKind, directory: Path
+) -> Path:
     directory.mkdir(parents=True, exist_ok=True)
     # Microseconds keep same-second snapshots distinct — without them two scans
     # in the same second produce the same filename and os.replace silently
     # clobbers the earlier one. Fixed-width, so lexical sort stays chronological.
-    stamp = report.scanned_at.strftime("%Y-%m-%dT%H-%M-%S-%f")
-    target = directory / f"{stamp}--{report.kind.value}.json"
+    stamp = scanned_at.strftime("%Y-%m-%dT%H-%M-%S-%f")
+    target = directory / f"{stamp}--{kind.value}.json"
     tmp = target.with_name(target.name + ".tmp")
     try:
-        tmp.write_text(report.to_json())
+        tmp.write_text(payload)
         os.replace(tmp, target)
     except Exception:
         with contextlib.suppress(FileNotFoundError):
@@ -41,9 +48,13 @@ def prune_auto_snapshots(directory: Path, keep: int = AUTO_SNAPSHOT_RETENTION) -
 
     Returns the list of deleted paths (for logging / tests).
     """
+    return prune_snapshots(directory, SnapshotKind.AUTO, keep)
+
+
+def prune_snapshots(directory: Path, kind: SnapshotKind, keep: int) -> list[Path]:
     if not directory.exists():
         return []
-    autos = sorted(directory.glob("*--auto.json"), reverse=True)  # newest first
+    autos = sorted(directory.glob(f"*--{kind.value}.json"), reverse=True)  # newest first
     victims = autos[keep:]
     deleted: list[Path] = []
     for p in victims:

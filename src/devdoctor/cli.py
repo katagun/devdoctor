@@ -32,6 +32,7 @@ from devdoctor.rendering import (
 )
 from devdoctor.review import create_review_link
 from devdoctor.storage import build_storage
+from devdoctor.task_disk_cli import task_disk
 from devdoctor.types import CleanResult, CleanupOpts, Report, Risk, ScanFilters
 from devdoctor.units import parse_duration
 
@@ -613,6 +614,7 @@ def build_cli(shell: Shell | None = None) -> click.Group:  # noqa: PLR0915
             )
             ctx.exit(1)
 
+    cli.add_command(task_disk)
     return cli
 
 

@@ -1,6 +1,6 @@
 ---
 name: devdoctor
-description: Diagnose low disk space or a no-space-left build or install failure on macOS or Linux with DevDoctor. Use for a read-only summary of large caches, reclaim estimates, and what to review.
+description: Diagnose low disk space or a no-space-left build or install failure on macOS or Linux with DevDoctor. Use for a read-only summary of large caches, reclaim estimates, or disk changes between two points in a task.
 ---
 
 # DevDoctor disk diagnosis
@@ -56,3 +56,17 @@ The link takes them to a preview where they choose what to confirm. If the
 UI is stopped, ask the user to start it with `devdoctor serve --port 8731`
 and then create a new link. Use the local Disk page if their installed
 DevDoctor does not yet support review links.
+
+## Compare disk use over a task
+
+When asked to track a task's disk use, run `devdoctor task-disk baseline`
+from the affected workspace before the task. Add `--worktree PATH` for each
+linked checkout involved in the task. Save the printed baseline ID. After
+the task, run `devdoctor task-disk compare --from BASELINE --json` from the
+same workspace.
+
+Describe the workspace, included worktrees, and shared caches separately.
+These are observed changes during an interval. A build or another process
+can contribute. Call out unknown measurements and scope changes. The user
+can run with `--details` locally to see paths. If the baseline is missing,
+explain that a new baseline can track future changes.

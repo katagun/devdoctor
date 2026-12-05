@@ -94,9 +94,9 @@ def test_git_candidates_and_artifact_queries_share_one_walk(tmp_path, monkeypatc
     calls = []
     original = project_artifacts._index_projects
 
-    def counting():
+    def counting(*args, **kwargs):
         calls.append(1)
-        return original()
+        return original(*args, **kwargs)
 
     monkeypatch.setattr(project_artifacts, "_index_projects", counting)
     index = ProjectArtifactIndex()
