@@ -41,3 +41,18 @@ Do not run cleanup, create a snapshot or recipe file, or fetch raw paths,
 logs, or transcripts into the conversation. Refer to the workspace volume
 without printing the working directory or other absolute paths in the reply.
 Show recommendations for the user to review in DevDoctor.
+
+## Open recommendations in local review
+
+When the user asks to review your suggestions, use only provider IDs from
+the reporter. Use the port shown by the running local DevDoctor web UI.
+
+```sh
+devdoctor review --port 8731 --provider pip-cache --provider pnpm-store
+```
+
+Give the user the printed link. Add `--open` if they ask you to open it.
+The link takes them to a preview where they choose what to confirm. If the
+UI is stopped, ask the user to start it with `devdoctor serve --port 8731`
+and then create a new link. Use the local Disk page if their installed
+DevDoctor does not yet support review links.

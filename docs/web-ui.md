@@ -53,9 +53,12 @@ Disk:
   `GET /api/snapshots/{name}`, `GET /api/diff`, `GET /api/history`,
   `GET /api/dashboard/disk-summary`.
 
-Cleanup jobs (the wizard backend):
+Cleanup reviews and jobs (the wizard backend):
 
-- `POST /api/clean/jobs` — start a cleanup job.
+- `POST /api/clean/reviews` — accept suggested provider IDs and return an opaque token.
+- `GET /api/clean/reviews/{token}` — load a preview for the local review.
+- `POST /api/clean/jobs` — check the selection and prepare a cleanup job.
+  With a review token, the selection must still match the reviewed entries.
 - `GET /api/clean/jobs/{job_id}/events` — SSE stream of plan, prompts,
   per-entry results.
 - `POST /api/clean/jobs/{job_id}/answer` — answer a per-entry prompt.

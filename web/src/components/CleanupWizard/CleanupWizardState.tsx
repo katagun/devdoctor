@@ -45,6 +45,8 @@ export interface WizardState {
   // The disk released under half of what was deleted: a local snapshot is
   // probably holding the blocks. The rule lives on the server, shared with the CLI.
   freeSpaceLagged: boolean;
+  cancelled?: boolean;
+  refreshedFootprints?: ReadonlyMap<string, number | null | "not-listed">;
   error: string | null;
 }
 

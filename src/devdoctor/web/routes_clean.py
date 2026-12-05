@@ -14,9 +14,10 @@ from devdoctor.ports import Shell
 from devdoctor.providers.base import Provider
 from devdoctor.providers.git_worktrees import GitWorktreeProvider
 from devdoctor.types import CleanupOpts, Report, ScanFilters, ShellResult
+from devdoctor.web.cleanup_reviews import CleanupReviews
 from devdoctor.web.cleanup_runner import CleanupRunner
 from devdoctor.web.disk_dashboard_cache import DiskDashboardCache
-from devdoctor.web.models import CleanJobCreate, ConfirmAnswer, PromptAnswer
+from devdoctor.web.models import CleanJobCreate, CleanupReviewCreate, ConfirmAnswer, PromptAnswer
 from devdoctor.web.runner_registry import JobInProgressError
 from devdoctor.web.subprocess_stream import OnChunk, run_argv_streaming
 
@@ -97,10 +98,72 @@ def _refresh_providers(shell: Shell, names: frozenset[str]) -> dict[str, Any]:
     }
 
 
+def _review_scan(shell: Shell, names: tuple[str, ...]) -> Report | None:
+    providers = registry.load_providers(shell)
+    if not set(names) <= {provider.name for provider in providers}:
+        return None
+    return discovery.scan(providers, ScanFilters(providers=frozenset(names)), datetime.now(UTC))
+
+
+def _review_error(status: int, code: str, message: str) -> JSONResponse:
+    return JSONResponse(status_code=status, content={"error": {"code": code, "message": message}})
+
+
+def _expired_review() -> JSONResponse:
+    return _review_error(
+        404,
+        "review_expired",
+        "This review link expired or belongs to a stopped DevDoctor session. Ask for a new link.",
+    )
+
+
+@router.post("/reviews", status_code=201)
+async def create_review(body: CleanupReviewCreate, request: Request) -> Response:
+    names = tuple(dict.fromkeys(body.providers))
+    report = await asyncio.to_thread(_review_scan, request.app.state.shell, names)
+    if report is None:
+        return _review_error(400, "unknown_provider", "One or more provider IDs are invalid.")
+    reviews: CleanupReviews = request.app.state.cleanup_reviews
+    token = reviews.create(names, report)
+    return JSONResponse(status_code=201, content={"token": token})
+
+
+@router.get("/reviews/{token}")
+async def get_review(token: str, request: Request) -> Response:
+    reviews: CleanupReviews = request.app.state.cleanup_reviews
+    review = reviews.get(token)
+    if review is None:
+        return _expired_review()
+    return JSONResponse(
+        headers={"Cache-Control": "no-store"},
+        content={
+            "providers": review.providers,
+            "entries": json.loads(review.report.to_json())["entries"],
+            "partial": bool(
+                review.report.diagnostics
+                or review.report.skipped_paths
+                or len(review.report.per_provider) != len(review.providers)
+            ),
+        },
+    )
+
+
 @router.post("/jobs")
 async def start_job(body: CleanJobCreate, request: Request) -> Response:
     registry_obj = request.app.state.runner_registry
     dashboard_cache: DiskDashboardCache = request.app.state.disk_dashboard_cache
+    reviews: CleanupReviews = request.app.state.cleanup_reviews
+    review = None
+    if body.review_token is not None:
+        review = reviews.get(body.review_token)
+        if review is None:
+            return _expired_review()
+        if body.allow_dangerous or body.yes_safe or not review.permits(body.entry_ids):
+            return _review_error(
+                400,
+                "invalid_review_selection",
+                "Select reviewable entries from this recommendation.",
+            )
 
     async def run_line(argv: tuple[str, ...]) -> ShellResult:
         # Dummy default; the runner uses run_line_with_chunks below.
@@ -134,6 +197,8 @@ async def start_job(body: CleanJobCreate, request: Request) -> Response:
             # removed, so each one gets a result (spec §6.4).
             selected = set(body.entry_ids)
             report.entries = [e for e in report.entries if e.id in selected]
+            if review is not None and not review.matches(report.entries):
+                return _review_error(409, "review_changed", "The recommended entries changed.")
             runner = registry_obj.create(
                 lambda: CleanupRunner(
                     report=report,

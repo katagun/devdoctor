@@ -2,6 +2,7 @@ import { lazy, Suspense } from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import AppShell from "./AppShell";
 import Scan from "./pages/Scan";
+import CleanupReview from "./pages/CleanupReview";
 import Snapshots from "./pages/Snapshots";
 import Providers from "./pages/Providers";
 import History from "./pages/History";
@@ -38,6 +39,7 @@ export default function App() {
           <Route index element={<LandingRedirect />} />
           <Route path="dashboard" element={<DashboardRoute />} />
           <Route path="disk" element={<Scan />} />
+          <Route path="disk/review/:token" element={<CleanupReview />} />
           <Route path="disk/providers" element={<Providers />} />
           <Route path="disk/snapshots" element={<Snapshots />} />
           <Route path="disk/history" element={<History />} />

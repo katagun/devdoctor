@@ -541,3 +541,104 @@ async def test_cleanup_commands_run_with_a_timeout(tmp_path, monkeypatch):
         await runner.answer_confirm(True)
         await runner._task
     assert timeouts and all(t is not None and t > 0 for t in timeouts)
+
+
+@pytest.mark.asyncio
+async def test_review_rejects_unknown_providers_and_expires_without_creating_a_job(
+    tmp_path, monkeypatch
+):
+    from devdoctor.web.cleanup_reviews import REVIEW_TTL_SECONDS, CleanupReviews
+
+    app = _build(tmp_path, monkeypatch)
+    now = 100.0
+    app.state.cleanup_reviews = CleanupReviews(clock=lambda: now)
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://testserver"
+    ) as client:
+        invalid = await client.post("/api/clean/reviews", json={"providers": ["/private/cache"]})
+        assert invalid.status_code == 422
+        unknown = await client.post("/api/clean/reviews", json={"providers": ["unknown-provider"]})
+        assert unknown.status_code == 400
+        assert unknown.json()["error"]["code"] == "unknown_provider"
+        result = await client.post("/api/clean/reviews", json={"providers": ["t", "t"]})
+        assert result.status_code == 201
+        token = result.json()["token"]
+        assert len(token) == 32
+        assert str(tmp_path) not in result.text
+        viewed = await client.get(f"/api/clean/reviews/{token}")
+        assert viewed.headers["cache-control"] == "no-store"
+        assert viewed.json()["providers"] == ["t"]
+        entry_id = viewed.json()["entries"][0]["id"]
+
+        now += REVIEW_TTL_SECONDS
+        expired = await client.get(f"/api/clean/reviews/{token}")
+        assert expired.json()["error"]["code"] == "review_expired"
+        denied_start = await client.post(
+            "/api/clean/jobs", json={"review_token": token, "entry_ids": [entry_id]}
+        )
+        assert denied_start.status_code == 404
+        assert app.state.runner_registry.active() is None
+        assert (tmp_path / "cache" / "f").exists()
+
+
+@pytest.mark.asyncio
+async def test_review_token_rejects_out_of_scope_entries_and_auto_approval(tmp_path, monkeypatch):
+    app = _build(tmp_path, monkeypatch)
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://testserver"
+    ) as client:
+        result = await client.post("/api/clean/reviews", json={"providers": ["t"]})
+        token = result.json()["token"]
+        viewed = await client.get(f"/api/clean/reviews/{token}")
+        own_id = viewed.json()["entries"][0]["id"]
+        for selection in (
+            {"entry_ids": ["pnpm-store:elsewhere"]},
+            {"entry_ids": [own_id], "allow_dangerous": True},
+            {"entry_ids": [own_id], "yes_safe": True},
+        ):
+            denied = await client.post("/api/clean/jobs", json={"review_token": token, **selection})
+            assert denied.status_code == 400
+            assert denied.json()["error"]["code"] == "invalid_review_selection"
+    assert app.state.runner_registry.active() is None
+
+
+def test_review_command_returns_an_opaque_link_and_can_open_it(tmp_path, monkeypatch):
+    import webbrowser
+
+    from click.testing import CliRunner
+
+    from devdoctor.cli import build_cli
+
+    opened: list[str] = []
+    monkeypatch.setattr(webbrowser, "open", lambda url: opened.append(url) or True)
+    sock = _loopback_socket()
+    port = sock.getsockname()[1]
+    app = _build_for_port(tmp_path, monkeypatch, port)
+    with run_server(app, sock):
+        result = CliRunner().invoke(
+            build_cli(), ["review", "--port", str(port), "--provider", "t", "--open"]
+        )
+
+    assert result.exit_code == 0, result.output
+    link = result.output.strip()
+    assert link.startswith(f"http://127.0.0.1:{port}/disk/review/")
+    assert len(link.rsplit("/", 1)[-1]) == 32
+    assert opened == [link]
+    assert app.state.runner_registry.active() is None
+    assert (tmp_path / "cache" / "f").exists()
+
+
+def test_review_command_explains_how_to_start_a_stopped_local_ui(monkeypatch):
+    from http.client import HTTPConnection
+
+    from click.testing import CliRunner
+
+    from devdoctor.cli import build_cli
+
+    def refused(*args, **kwargs):
+        raise ConnectionRefusedError
+
+    monkeypatch.setattr(HTTPConnection, "request", refused)
+    result = CliRunner().invoke(build_cli(), ["review", "--port", "8731", "--provider", "t"])
+    assert result.exit_code == 1
+    assert "devdoctor serve --port 8731" in result.output

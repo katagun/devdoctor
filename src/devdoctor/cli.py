@@ -4,6 +4,7 @@ import json
 import logging
 import re
 import sys
+import webbrowser
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -29,6 +30,7 @@ from devdoctor.rendering import (
     render_report_table,
     spinner,
 )
+from devdoctor.review import create_review_link
 from devdoctor.storage import build_storage
 from devdoctor.types import CleanResult, CleanupOpts, Report, Risk, ScanFilters
 from devdoctor.units import parse_duration
@@ -530,6 +532,29 @@ def build_cli(shell: Shell | None = None) -> click.Group:  # noqa: PLR0915
             click.echo(json.dumps(run, indent=2))
             return
         render_history_run(console, run)
+
+    @cli.command()
+    @click.option(
+        "--port", type=click.IntRange(1, 65535), required=True, help="Running local UI port."
+    )
+    @click.option(
+        "--provider", "providers", multiple=True, required=True, help="Suggested provider ID."
+    )
+    @click.option(
+        "--open", "open_browser", is_flag=True, help="Open the review in the default browser."
+    )
+    def review(port: int, providers: tuple[str, ...], open_browser: bool) -> None:
+        """Print a local link to review cleanup recommendations."""
+        url = create_review_link(port, providers)
+        click.echo(url)
+        if not open_browser:
+            return
+        try:
+            if webbrowser.open(url):
+                return
+        except webbrowser.Error:
+            pass
+        click.echo("Open the printed link in your browser.", err=True)
 
     @cli.command()
     @click.option(
