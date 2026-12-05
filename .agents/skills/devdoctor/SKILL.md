@@ -1,0 +1,43 @@
+---
+name: devdoctor
+description: Diagnose low disk space or a no-space-left build or install failure on macOS or Linux with DevDoctor. Use for a read-only summary of large caches, reclaim estimates, and what to review.
+---
+
+# DevDoctor disk diagnosis
+
+Run the bundled reporter with Python 3 from the directory where the build or
+install failed. Resolve the script path relative to this skill's directory and
+keep the command's working directory on the volume you want to inspect.
+
+```sh
+python3 "<skill directory>/scripts/diagnose.py"
+```
+
+The reporter runs the installed `devdoctor scan --json` locally and sends
+only its compact summary to the agent. Use that summary as the input. For
+local drill-down, point the user to the Disk page or `devdoctor scan` in
+their terminal.
+
+- Start with the free space on the working directory's volume. Recommend
+  reviewing the largest relevant `review` findings on that volume. The scan
+  covers configured providers and can also see data on other volumes.
+  If free space is ample, say the scan didn't reproduce the shortage. The
+  current reading can't tell whether space changed or another volume was full.
+- Distinguish footprint from estimated reclaim. Present a null reclaim
+  estimate for a reviewable entry as **Unknown**. Use bytes or binary units
+  (MiB, GiB). Mention advice-only items as guidance and leave restricted
+  items out of cleanup recommendations.
+- Explain partial results when the scan reports diagnostics or skipped paths.
+  A provider scan doesn't size unclassified directories. Disk coverage
+  details are available locally if the report doesn't explain the shortage.
+- If the reporter returns `unavailable`, use its reason to give a short next
+  step. For a missing binary, point to the
+  [DevDoctor release](https://github.com/katagun/devdoctor/releases) and ask
+  the user to run the diagnosis on the affected machine with `devdoctor` on
+  PATH. For a failure or timeout, suggest running a local scan to see details.
+
+Keep the diagnosis read-only even when the user asks what they can remove.
+Do not run cleanup, create a snapshot or recipe file, or fetch raw paths,
+logs, or transcripts into the conversation. Refer to the workspace volume
+without printing the working directory or other absolute paths in the reply.
+Show recommendations for the user to review in DevDoctor.
