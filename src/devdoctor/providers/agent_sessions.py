@@ -21,6 +21,7 @@ import re
 import sqlite3
 import stat as stat_mod
 import time
+import tomllib
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
@@ -273,6 +274,65 @@ class CodexSessionsProvider(Provider):
         return records
 
 
+class CodexRuntimeStateProvider(Provider):
+    name = "codex-runtime-state"
+    family = "agents"
+    description = "Codex SQLite runtime state"
+    platforms = ("darwin", "linux")
+    risk = Risk.DANGEROUS
+    details = (
+        "Sizes state_5.sqlite and its WAL and SHM sidecars as one advice-only entry. "
+        "Uses sqlite_home in Codex's config.toml, then CODEX_SQLITE_HOME, then Codex home."
+    )
+
+    def discover(self) -> list[Entry]:
+        db = self._sqlite_home() / "state_5.sqlite"
+        db_stat = _regular_file(db)
+        if db_stat is None:
+            return []
+
+        files = dict(_sqlite_files(db, db_stat))
+        size = sum(allocated_bytes(st) for st in files.values())
+        return [
+            Entry(
+                provider=self.name,
+                id="state",
+                path=db,
+                label="Codex runtime state database",
+                size_bytes=size,
+                mtime=max(st.st_mtime for st in files.values()),
+                risk=self.risk,
+                recipe=[],
+                usage=DiskUsage(size, None),
+                actions=(
+                    AdviceAction(
+                        "This database and its sidecars hold resumable runtime state. "
+                        "Leave these files for Codex to manage."
+                    ),
+                ),
+                coverage_paths=tuple(files),
+                **_stat_kwargs(db),
+            )
+        ]
+
+    def _sqlite_home(self) -> Path:
+        codex_home = Path(os.path.expanduser(os.environ.get("CODEX_HOME") or "~/.codex")).absolute()
+        config = codex_home / "config.toml"
+        try:
+            if config.is_file():
+                with config.open("rb") as source:
+                    sqlite_home = tomllib.load(source).get("sqlite_home")
+                if isinstance(sqlite_home, str) and sqlite_home and "\x00" not in sqlite_home:
+                    return codex_home / os.path.expanduser(sqlite_home)
+        except (OSError, ValueError):
+            self.diagnostics.append(
+                f"{self.name}: could not read {config}. Using CODEX_SQLITE_HOME or Codex home."
+            )
+
+        env_home = os.environ.get("CODEX_SQLITE_HOME", "").strip()
+        return Path(os.path.expanduser(env_home)).absolute() if env_home else codex_home
+
+
 # --- Claude Code ------------------------------------------------------------
 
 _UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
@@ -406,6 +466,7 @@ class OpenCodeSessionsProvider(Provider):
 __all__ = [
     "BUCKETS",
     "ClaudeCodeSessionsProvider",
+    "CodexRuntimeStateProvider",
     "CodexSessionsProvider",
     "OpenCodeSessionsProvider",
     "SessionRecord",

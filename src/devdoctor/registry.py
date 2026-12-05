@@ -9,6 +9,7 @@ import yaml
 from devdoctor.ports import Shell
 from devdoctor.providers.agent_sessions import (
     ClaudeCodeSessionsProvider,
+    CodexRuntimeStateProvider,
     CodexSessionsProvider,
     OpenCodeSessionsProvider,
 )
@@ -65,6 +66,7 @@ _CLASS_PROVIDERS: list[type[Provider]] = [
     CodexCliStorageProvider,
     CodexDesktopComponentDataProvider,
     CodexDesktopUpdateStagingProvider,
+    CodexRuntimeStateProvider,
     CodexSessionsProvider,
     CondaCacheProvider,
     CondaEnvironmentsProvider,

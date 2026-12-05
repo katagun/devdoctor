@@ -8,12 +8,14 @@ import time
 from pathlib import Path
 
 import click.testing
+import pytest
 from click.testing import CliRunner
 
 from devdoctor.cli import build_cli
 from devdoctor.providers.agent_sessions import (
     BUCKETS,
     ClaudeCodeSessionsProvider,
+    CodexRuntimeStateProvider,
     CodexSessionsProvider,
     OpenCodeSessionsProvider,
     SessionRecord,
@@ -142,6 +144,100 @@ def test_codex_sessions_are_bucketed_and_only_transcripts_count(
 def test_codex_without_a_store_is_silent(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
     assert CodexSessionsProvider(FakeShell()).discover() == []
+
+
+@pytest.mark.parametrize(
+    ("use_custom_home", "sqlite_env", "config", "expected"),
+    [
+        (False, None, None, ".codex"),
+        (True, None, None, "codex-home"),
+        (True, "sqlite-env", None, "sqlite-env"),
+        (True, "  ~/sqlite-env  ", None, "sqlite-env"),
+        (True, "sqlite-env", 'sqlite_home = "sqlite-config"', "codex-home/sqlite-config"),
+        (False, "sqlite-env", 'sqlite_home = "~/sqlite-config"', "sqlite-config"),
+        (True, "  ", None, "codex-home"),
+    ],
+)
+def test_codex_runtime_state_path_precedence(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    use_custom_home: bool,
+    sqlite_env: str | None,
+    config: str | None,
+    expected: str,
+) -> None:
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.chdir(home)
+    codex_home = home / ("codex-home" if use_custom_home else ".codex")
+    if use_custom_home:
+        monkeypatch.setenv("CODEX_HOME", str(codex_home))
+    if sqlite_env is not None:
+        monkeypatch.setenv("CODEX_SQLITE_HOME", sqlite_env)
+    if config is not None:
+        codex_home.mkdir()
+        (codex_home / "config.toml").write_text(config)
+
+    db = _aged(home / expected / "state_5.sqlite", 3)
+    for other in {home / ".codex", codex_home, home / "sqlite-env"} - {db.parent}:
+        _aged(other / db.name, 4)
+    wal = _aged(db.with_name(f"{db.name}-wal"), 1)
+    shm = _aged(db.with_name(f"{db.name}-shm"), 2)
+    _aged(db.parent / "state_4.sqlite", 2)
+    _aged(db.parent / "state_5.sqlite-journal", 2)
+    monkeypatch.setattr(sqlite3, "connect", lambda *_a, **_kw: pytest.fail("opened the database"))
+
+    provider = CodexRuntimeStateProvider(FakeShell())
+    [entry] = provider.discover()
+
+    assert not provider.diagnostics
+    assert entry.path == db
+    assert entry.coverage_paths == (db, wal, shm)
+    assert entry.footprint_bytes == 3 * 4096
+    assert entry.mtime == wal.stat().st_mtime
+    assert entry.risk is Risk.DANGEROUS
+    assert entry.reclaimable_bytes is None
+    assert entry.recipe == []
+    [advice] = entry.cleanup_actions()
+    assert isinstance(advice, AdviceAction)
+    assert "Leave these files for Codex to manage." in advice.message
+
+
+def test_codex_runtime_state_uses_env_when_config_cannot_be_parsed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = tmp_path / "home"
+    db = _aged(tmp_path / "sqlite" / "state_5.sqlite", 1)
+    monkeypatch.setenv("CODEX_SQLITE_HOME", str(db.parent))
+    codex_home = home / ".codex"
+    codex_home.mkdir(parents=True)
+    config = codex_home / "config.toml"
+    config.write_text("sqlite_home = [")
+    provider = CodexRuntimeStateProvider(FakeShell())
+
+    [entry] = provider.discover()
+
+    assert entry.path == db
+    assert len(provider.diagnostics) == 1
+    assert "could not read" in provider.diagnostics[0]
+
+
+def test_codex_runtime_state_ignores_orphan_sidecars_and_symlinked_files(tmp_path: Path) -> None:
+    db = tmp_path / "home" / ".codex" / "state_5.sqlite"
+    wal = _aged(db.with_name(f"{db.name}-wal"), 1)
+    shm = db.with_name(f"{db.name}-shm")
+    unrelated = _aged(tmp_path / "unrelated", 1)
+    shm.symlink_to(unrelated)
+    provider = CodexRuntimeStateProvider(FakeShell())
+    assert provider.discover() == []
+
+    db.symlink_to(unrelated)
+    assert provider.discover() == []
+    db.unlink()
+    _aged(db, 2)
+    [entry] = provider.discover()
+    assert entry.coverage_paths == (db, wal)
+    assert entry.footprint_bytes == 2 * 4096
 
 
 # --- Claude Code --------------------------------------------------------------

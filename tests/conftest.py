@@ -24,6 +24,8 @@ def _isolate_home_and_xdg_dirs(tmp_path: Path, monkeypatch):
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "xdg"))
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+    monkeypatch.delenv("CODEX_HOME", raising=False)
+    monkeypatch.delenv("CODEX_SQLITE_HOME", raising=False)
     # The uv cache provider honours UV_CACHE_DIR (CI runners export one that
     # exists) and forces past the lock when UV says a parent uv started us; the
     # suite runs under `uv run` and must behave as it does from a plain shell.
