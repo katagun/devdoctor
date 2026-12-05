@@ -8,7 +8,7 @@ import {
 } from "lucide-react";
 import { NavIcon } from "@/components/NavIcon";
 import { useWizardContext } from "./CleanupWizardState";
-import { humanBytes } from "@/lib/format";
+import { formatReclaimEstimate } from "@/lib/format";
 
 export function ExecuteStep() {
   const { state, answerPrompt, confirm, cancel } = useWizardContext();
@@ -17,9 +17,15 @@ export function ExecuteStep() {
   );
   const doneCount = progressList.filter((p) => p.status !== "pending" && p.status !== "running").length;
   const activePrompt = state.pendingPrompts[0] ?? null;
-  const approvedTotal = state.entries
-    .filter((e) => state.enabled.has(e.id))
-    .reduce((a, b) => a + (b.reclaimable_bytes ?? 0), 0);
+  const approved = state.entries.filter((entry) => state.enabled.has(entry.id));
+  const approvedEstimate = formatReclaimEstimate(
+    approved.reduce((sum, entry) => sum + (entry.reclaimable_bytes ?? 0), 0),
+    approved.some((entry) => entry.reclaimable_bytes === null),
+  );
+  const progressEstimate = formatReclaimEstimate(
+    progressList.reduce((sum, entry) => sum + entry.freed_bytes, 0),
+    progressList.some((entry) => "estimate_unknown" in entry && entry.estimate_unknown),
+  );
   const pct = state.entries.length ? (doneCount / state.entries.length) * 100 : 0;
 
   return (
@@ -28,8 +34,7 @@ export function ExecuteStep() {
         <div className="flex items-center justify-between">
           <span>running cleanup</span>
           <b>
-            ~{humanBytes(progressList.reduce((a, b) => a + (b.freed_bytes || 0), 0))} of ~{" "}
-            {humanBytes(approvedTotal)}
+            {progressEstimate} of {approvedEstimate}
           </b>
         </div>
         <div className="h-1.5 bg-bg-progress rounded mt-2 overflow-hidden">
@@ -96,7 +101,7 @@ export function ExecuteStep() {
             <span className={`text-right tabular-nums ${p.status === "ok" ? "text-risk-safe" : "text-text-muted"}`}>
               {p.status === "pending"
                 ? "—"
-                : `${p.bytes_verified ? "" : "~"}${humanBytes(p.freed_bytes)}`}
+                : formatReclaimEstimate(p.freed_bytes, p.estimate_unknown === true, p.bytes_verified)}
             </span>
           </div>
         ))}

@@ -2,7 +2,7 @@ import { AlertTriangle } from "lucide-react";
 import { Link } from "react-router-dom";
 import { NavIcon } from "@/components/NavIcon";
 import { useWizardContext } from "./CleanupWizardState";
-import { humanBytes } from "@/lib/format";
+import { formatReclaimEstimate, humanBytes } from "@/lib/format";
 
 export function SummaryStep() {
   const { state, close } = useWizardContext();
@@ -10,6 +10,9 @@ export function SummaryStep() {
   const reclaimed =
     state.estimatedReclaimedBytes ??
     results.reduce((a, b) => a + (b.freed_bytes || 0), 0);
+  const estimate = formatReclaimEstimate(
+    reclaimed, results.some((result) => result.estimate_unknown), state.bytesVerified,
+  );
   const errors = results.filter((r) => r.status === "error");
   // What the disk actually released, as opposed to what was deleted.
   const freeDelta =
@@ -32,7 +35,7 @@ export function SummaryStep() {
         <div className="text-text-dim mt-1">
           {state.bytesVerified ? "Verified reclaimed" : "Estimated reclaimed"}{" "}
           <b className="text-risk-safe">
-            {state.bytesVerified ? "" : "~"}{humanBytes(reclaimed)}
+            {estimate}
           </b>.{" "}
           {errors.length} error{errors.length === 1 ? "" : "s"}.
         </div>
@@ -85,8 +88,7 @@ export function SummaryStep() {
               {r.status}
             </div>
             <div className="text-right tabular-nums">
-              {r.bytes_verified ? "" : "~"}
-              {humanBytes(r.freed_bytes)}
+              {formatReclaimEstimate(r.freed_bytes, r.estimate_unknown === true, r.bytes_verified)}
             </div>
           </div>
         ))}

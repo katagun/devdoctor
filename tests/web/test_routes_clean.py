@@ -86,6 +86,16 @@ async def test_full_clean_job_lifecycle_via_sse(tmp_path, monkeypatch):
     port = sock.getsockname()[1]
     app = _build_for_port(tmp_path, monkeypatch, port)
     base_url = f"http://127.0.0.1:{port}"
+    from devdoctor import discovery
+
+    scan_calls = []
+    real_scan = discovery.scan
+
+    def spy(providers, filters, now, **kwargs):
+        scan_calls.append((filters.providers, kwargs.get("selection")))
+        return real_scan(providers, filters, now, **kwargs)
+
+    monkeypatch.setattr(discovery, "scan", spy)
 
     with run_server(app, sock):
         async with AsyncClient(base_url=base_url) as client:
@@ -96,6 +106,7 @@ async def test_full_clean_job_lifecycle_via_sse(tmp_path, monkeypatch):
             summary = (await client.get("/api/dashboard/disk-summary")).json()
             assert any(e["id"] == entry_id for e in summary["entries"])
 
+            scan_calls.clear()
             # Start the job
             r = await client.post(
                 "/api/clean/jobs",
@@ -132,6 +143,17 @@ async def test_full_clean_job_lifecycle_via_sse(tmp_path, monkeypatch):
                         break
 
             assert not (tmp_path / "cache").exists()
+            assert scan_calls == [
+                (frozenset({"t"}), frozenset({entry_id})),
+                (frozenset({"t"}), None),
+            ]
+            refresh = events_seen[-1]["provider_refresh"]
+            assert refresh == {
+                "providers": ["t"],
+                "entries": [],
+                "removed_paths": [str(tmp_path / "cache")],
+                "started_at": refresh["started_at"],
+            }
             assert (await client.get("/api/dashboard/disk-summary")).json() is None
             await client.get("/api/scan")
             summary = (await client.get("/api/dashboard/disk-summary")).json()

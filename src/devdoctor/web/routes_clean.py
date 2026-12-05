@@ -73,6 +73,30 @@ def _scan_selection(shell: Shell, entry_ids: list[str]) -> Report:
     )
 
 
+def _refresh_providers(shell: Shell, names: frozenset[str]) -> dict[str, Any]:
+    """Discover affected rows without a full-disk scan, snapshot, or progress feed."""
+    report = discovery.scan(
+        registry.load_providers(shell),
+        ScanFilters(providers=names),
+        datetime.now(UTC),
+        contain=False,
+    )
+    # A failed or unavailable provider is different from a successful empty scan.
+    refreshed = {
+        timing.name
+        for timing in report.per_provider
+        if timing.entries > 0
+        or not any(note.startswith(f"{timing.name}:") for note in report.diagnostics)
+    }
+    report.entries = [entry for entry in report.entries if entry.provider in refreshed]
+    payload = json.loads(report.to_json())
+    return {
+        "providers": sorted(refreshed),
+        "entries": payload["entries"],
+        "started_at": payload["started_at"],
+    }
+
+
 @router.post("/jobs")
 async def start_job(body: CleanJobCreate, request: Request) -> Response:
     registry_obj = request.app.state.runner_registry
@@ -124,6 +148,9 @@ async def start_job(body: CleanJobCreate, request: Request) -> Response:
                     verify=GitWorktreeProvider(request.app.state.shell).verify_removable,
                     storage=request.app.state.storage,
                     invalidate_dashboard=invalidate_dashboard,
+                    refresh_providers=lambda names: _refresh_providers(
+                        request.app.state.shell, names
+                    ),
                 )
             )
     except JobInProgressError:

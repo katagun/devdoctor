@@ -110,3 +110,9 @@ export function parseRecipeHint(line: string): RecipeHint {
     .filter(Boolean);
   return { kind: "advice", text: msg, sentences: sentences.length ? sentences : [msg] };
 }
+
+export function formatReclaimEstimate(bytes: number, hasUnknown: boolean, verified = false): string {
+  const amount = `${verified ? "" : "~"}${humanBytes(bytes)}`;
+  if (!hasUnknown) return amount;
+  return bytes > 0 ? `${amount} + Unknown` : "Unknown";
+}

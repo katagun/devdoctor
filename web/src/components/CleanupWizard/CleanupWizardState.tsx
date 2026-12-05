@@ -8,6 +8,7 @@ export interface ExecuteProgressEntry {
   status: "pending" | "running" | "ok" | "error" | "skipped";
   freed_bytes: number;
   bytes_verified?: boolean;
+  estimate_unknown?: boolean;
   message?: string;
   consoleLines: string[];
 }
@@ -17,6 +18,7 @@ export interface CleanupResult {
   status: ExecuteProgressEntry["status"];
   freed_bytes: number;
   bytes_verified?: boolean;
+  estimate_unknown?: boolean;
   message?: string;
 }
 

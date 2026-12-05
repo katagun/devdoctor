@@ -46,6 +46,7 @@ class CleanupRunner:
     id: str = field(default_factory=lambda: uuid.uuid4().hex)
     storage: StorageBackend | None = None
     invalidate_dashboard: Callable[[], None] | None = None
+    refresh_providers: Callable[[frozenset[str]], dict[str, Any]] | None = None
     events: asyncio.Queue[dict[str, Any]] = field(default_factory=asyncio.Queue)
     # Set once a client opens the event stream: a job nobody listens to can never
     # be answered, so the route cancels one that stays unheard.
@@ -59,7 +60,7 @@ class CleanupRunner:
     async def run(self) -> list[CleanResult]:
         results: list[CleanResult] = []
         outcome: str = "ok"
-        attempted_command = False
+        affected_providers: set[str] = set()
         # Two readings of the volume, so the summary can say what the disk actually
         # released: the estimate alone hid a snapshot holding every deleted block.
         free_before = cleanup_audit.free_bytes()
@@ -79,7 +80,7 @@ class CleanupRunner:
                     elif isinstance(event, cleanup_mod.VerifyRequired):
                         event = gen.send(await cleanup_mod.answer_verify(self.verify, event.entry))
                     elif isinstance(event, cleanup_mod.ExecuteStep):
-                        attempted_command = True
+                        affected_providers.add(event.entry.provider)
                         result = await self._run_execute_step(
                             event.entry,
                             event.argv,
@@ -92,26 +93,20 @@ class CleanupRunner:
             except StopIteration:
                 pass
             finally:
-                if attempted_command and self.invalidate_dashboard is not None:
+                if affected_providers and self.invalidate_dashboard is not None:
                     # Even an interrupted or failed command can change what a scan finds.
                     try:
                         self.invalidate_dashboard()
                     except Exception:
                         logger.warning("cleanup: failed to clear dashboard summary", exc_info=True)
             free_after = cleanup_audit.free_bytes()
-            await self._emit_results(results, free_before, free_after)
+            await self._emit_done(results, free_before, free_after, affected_providers)
             outcome = cleanup_audit.run_outcome(results)
         except asyncio.CancelledError:
             outcome = "cancelled"
             free_after = cleanup_audit.free_bytes()
-            await self.events.put(
-                {
-                    "event": "done",
-                    "data": {
-                        **self._done_data(results, free_before, free_after),
-                        "cancelled": True,
-                    },
-                }
+            await self._emit_done(
+                results, free_before, free_after, affected_providers, cancelled=True
             )
             self._write_audit(results, outcome, free_before=free_before, free_after=free_after)
             raise
@@ -122,7 +117,11 @@ class CleanupRunner:
             await self.events.put(
                 {
                     "event": "job_error",
-                    "data": {"code": "internal", "message": str(exc)},
+                    "data": {
+                        "code": "internal",
+                        "message": str(exc),
+                        **await self._provider_update(affected_providers, results),
+                    },
                 }
             )
             self._write_audit(
@@ -240,25 +239,69 @@ class CleanupRunner:
         )
         return await fut
 
-    async def _emit_results(
-        self, results: list[CleanResult], free_before: int | None, free_after: int | None
+    def _result_payloads(self, results: list[CleanResult]) -> list[dict[str, Any]]:
+        unknown_ids = {entry.id for entry in self.report.entries if entry.reclaimable_bytes is None}
+        return [
+            {
+                "entry_id": result.entry_id,
+                "status": result.status,
+                "freed_bytes": result.freed_bytes,
+                "message": result.message,
+                "bytes_verified": result.bytes_verified,
+                "estimate_unknown": (
+                    result.status == "ok"
+                    and result.entry_id in unknown_ids
+                    and not result.bytes_verified
+                ),
+            }
+            for result in results
+        ]
+
+    async def _provider_update(
+        self, providers: set[str], results: list[CleanResult]
+    ) -> dict[str, Any]:
+        if not providers or self.refresh_providers is None:
+            return {}
+        try:
+            refresh = await asyncio.to_thread(self.refresh_providers, frozenset(providers))
+        except Exception:
+            logger.warning("cleanup: failed to refresh affected providers", exc_info=True)
+            refresh = {"providers": [], "entries": [], "started_at": None}
+        refresh["removed_paths"] = await asyncio.to_thread(self._removed_paths, results)
+        return {"provider_refresh": refresh}
+
+    async def _emit_done(
+        self,
+        results: list[CleanResult],
+        free_before: int | None,
+        free_after: int | None,
+        providers: set[str],
+        *,
+        cancelled: bool = False,
     ) -> None:
-        for r in results:
-            await self.events.put(
-                {
-                    "event": "execute_result",
-                    "data": {
-                        "entry_id": r.entry_id,
-                        "status": r.status,
-                        "freed_bytes": r.freed_bytes,
-                        "message": r.message,
-                        "bytes_verified": r.bytes_verified,
-                    },
-                }
-            )
-        await self.events.put(
-            {"event": "done", "data": self._done_data(results, free_before, free_after)}
-        )
+        data = self._done_data(results, free_before, free_after)
+        if cancelled:
+            data["cancelled"] = True
+        else:
+            for result in data["results"]:
+                await self.events.put({"event": "execute_result", "data": result})
+        data.update(await self._provider_update(providers, results))
+        await self.events.put({"event": "done", "data": data})
+
+    def _removed_paths(self, results: list[CleanResult]) -> list[str]:
+        """Drop cached descendants only when a successful cleanup removed their root."""
+        successful = {result.entry_id for result in results if result.status == "ok"}
+        paths = []
+        for entry in self.report.entries:
+            if entry.id not in successful or entry.path is None or not entry.path.is_absolute():
+                continue
+            try:
+                entry.path.lstat()
+            except FileNotFoundError:
+                paths.append(str(entry.path))
+            except OSError:
+                continue
+        return paths
 
     def _done_data(
         self, results: list[CleanResult], free_before: int | None, free_after: int | None
@@ -266,16 +309,7 @@ class CleanupRunner:
         """The ``done`` payload: outcomes, the estimate, and what the disk released."""
         estimated = cleanup_audit.estimated_reclaimed_bytes(self.report.entries, results)
         return {
-            "results": [
-                {
-                    "entry_id": r.entry_id,
-                    "status": r.status,
-                    "freed_bytes": r.freed_bytes,
-                    "message": r.message,
-                    "bytes_verified": r.bytes_verified,
-                }
-                for r in results
-            ],
+            "results": self._result_payloads(results),
             "estimated_reclaimed_bytes": estimated,
             "bytes_verified": cleanup_audit.all_bytes_verified(results),
             "free_before_bytes": free_before,
