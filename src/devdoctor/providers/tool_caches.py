@@ -358,6 +358,40 @@ class CargoCacheProvider(Provider):
         ]
 
 
+class CodexAppServerDaemonPackagesProvider(Provider):
+    name = "codex-app-server-daemon-packages"
+    family = "agents"
+    description = "Codex managed app-server daemon packages"
+    platforms = ("darwin", "linux")
+    risk = Risk.DANGEROUS
+    details = (
+        "Sizes packages/app-server-daemon under CODEX_HOME (default ~/.codex) as advice only. "
+        "Counts installed releases without following the current selection symlink."
+    )
+
+    def discover(self) -> list[Entry]:
+        home = Path(os.environ.get("CODEX_HOME") or "~/.codex").expanduser().absolute()
+        packages = home / "packages/app-server-daemon"
+        if not packages.is_dir():
+            return []
+        # The directory sizer skips symlinked subdirectories, including current.
+        entry = _path_entry(
+            self,
+            packages,
+            id_=str(packages),
+            label="Codex app-server daemon packages",
+            risk=self.risk,
+            actions=(
+                AdviceAction(
+                    "Codex uses the selected package to start the app-server daemon. "
+                    "Let Codex manage these packages and their updates."
+                ),
+            ),
+            reclaimable=False,
+        )
+        return [entry] if entry is not None else []
+
+
 class CodexCliStorageProvider(Provider):
     name = "codex-cli-storage"
     family = "agents"

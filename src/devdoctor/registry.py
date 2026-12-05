@@ -33,6 +33,7 @@ from devdoctor.providers.time_machine import TimeMachineSnapshotsProvider
 from devdoctor.providers.tool_caches import (
     BunCacheProvider,
     CargoCacheProvider,
+    CodexAppServerDaemonPackagesProvider,
     CodexCliStorageProvider,
     CodexDesktopComponentDataProvider,
     CodexDesktopUpdateStagingProvider,
@@ -65,6 +66,7 @@ _CLASS_PROVIDERS: list[type[Provider]] = [
     CargoCacheProvider,
     CargoTargetsProvider,
     ClaudeCodeSessionsProvider,
+    CodexAppServerDaemonPackagesProvider,
     CodexCliStorageProvider,
     CodexDesktopComponentDataProvider,
     CodexDesktopUpdateStagingProvider,

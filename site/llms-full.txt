@@ -507,6 +507,7 @@ always wins.
 | `codex-desktop-component-data` (macOS) | Component downloads, installed Chromium components, and certificate revocation data. Advice only. | dangerous |
 | `codex-desktop-update-staging` (macOS) | Sparkle's Codex update staging directory, sized for advice only | dangerous |
 | `codex-cli-storage` | `computer-use`, `plugins`, `cache`, and `.tmp` under `CODEX_HOME` (default `~/.codex`), sized for advice only | dangerous |
+| `codex-app-server-daemon-packages` | Managed daemon packages under `CODEX_HOME/packages/app-server-daemon` on macOS and Linux, sized for advice only | dangerous |
 | `codex-runtime-state` | Codex's `state_5.sqlite` database and its WAL and SHM sidecars, sized as one advice-only entry on macOS and Linux | dangerous |
 | `codex-runtimes-cache`, `exo-models` | Codex CLI downloaded runtimes, exo model weights | reclaimable |
 | `exo-event-log` | exo's `event_log` directory on macOS and Linux, sized as one advice-only entry | dangerous |
@@ -571,6 +572,13 @@ The entry reports disk usage as advice only because Sparkle may be preparing an
 update. With Codex active, open its app menu in the macOS menu bar and choose
 **Check for Updates**. Follow the prompt when you are ready to install and
 restart. See [OpenAI's desktop update instructions](https://help.openai.com/en/articles/20001275-chatgpt-work-and-codex).
+
+Run `devdoctor scan --provider codex-app-server-daemon-packages --json` to
+measure the managed daemon package store under `CODEX_HOME/packages/app-server-daemon`
+(default `~/.codex/packages/app-server-daemon`). The provider counts installed
+releases once and skips the `current` selection symlink. It reports one
+advice-only entry. Codex manages the packages used to start the daemon.
+[Codex daemon package layout](https://github.com/openai/codex/blob/main/codex-rs/app-server-daemon/README.md)
 
 Run `devdoctor scan --provider codex-runtime-state --json` to measure
 `state_5.sqlite` and its `-wal` and `-shm` files. The provider measures
