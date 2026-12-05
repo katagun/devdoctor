@@ -64,6 +64,7 @@
 <tr><td><code>openclaw-gateway-logs</code></td><td>Gateway service logs, dated structured logs, and numbered archives in known OpenClaw log directories. Advice only.</td></tr>
 <tr><td><code>openclaw-transcript-backups</code></td><td>OpenClaw's legacy transcript-repair backups, one advice-only entry per agent's sessions directory</td></tr>
 <tr><td><code>opencode-sessions</code></td><td>OpenCode's session database with read-only age counts from the legacy <code>session</code> or newer <code>session_v2</code> table</td></tr>
+<tr><td><code>opencode-logs</code></td><td>OpenCode diagnostic logs, sized for advice only on macOS and Linux</td></tr>
 <tr><td><code>large-files</code></td><td>Unusually large files — user data until you say otherwise</td></tr>
 <tr><td><code>downloads</code></td><td><code>~/Downloads</code></td></tr>
 <tr><td><code>conda-environments</code></td><td>Non-base Conda environments (may hold your work)</td></tr>
@@ -98,6 +99,10 @@ devdoctor scan --provider codex-desktop-component-data --json</code></pre>
 <h2>Check OpenClaw transcript backups</h2>
 <pre><code>devdoctor scan --provider openclaw-transcript-backups --json</code></pre>
 <p>The provider measures files named <code>&lt;session&gt;.jsonl.bak-&lt;pid&gt;-&lt;timestamp&gt;</code> in the standard <code>agents/&lt;agent&gt;/sessions</code> layout. It uses <code>OPENCLAW_STATE_DIR</code> when set, or checks <code>.openclaw</code> and <code>.openclaw-*</code> under <code>OPENCLAW_HOME</code> or your home directory. These copies can hold original conversation data, so the provider offers advice only. See <a href="https://github.com/openclaw/openclaw/blob/v2026.5.7/src/agents/session-file-repair.ts">OpenClaw's transcript repair</a>.</p>
+
+<h2>Check OpenCode diagnostic logs</h2>
+<pre><code>devdoctor scan --provider opencode-logs --json</code></pre>
+<p>The provider checks <code>~/.local/share/opencode/log</code> by default and <code>$XDG_DATA_HOME/opencode/log</code> when <code>XDG_DATA_HOME</code> is set. It measures <code>opencode.log</code>, channel-specific <code>opencode-*.log</code> files, and older dated logs and <code>dev.log</code>. OpenCode can write to these files while running, so the provider offers advice only. See <a href="https://opencode.ai/docs/troubleshooting/">OpenCode troubleshooting</a>.</p>
 
 <h2>Check exo event logs</h2>
 <pre><code>devdoctor scan --provider exo-event-log --json</code></pre>

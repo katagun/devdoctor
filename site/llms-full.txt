@@ -473,6 +473,7 @@ always wins.
 | `openclaw-gateway-logs` | Gateway service logs, dated structured logs, and numbered archives in known OpenClaw log directories. Advice only. | dangerous |
 | `openclaw-transcript-backups` | OpenClaw's legacy transcript-repair backups, one advice-only entry per agent's sessions directory | dangerous |
 | `opencode-sessions` | OpenCode's session database with read-only age counts from the legacy `session` or newer `session_v2` table | dangerous |
+| `opencode-logs` | OpenCode diagnostic logs, sized for advice only on macOS and Linux | dangerous |
 | `large-files` | Unusually large files anywhere scanned — user data until you say otherwise | dangerous |
 | `downloads` | `~/Downloads` | dangerous |
 
@@ -543,6 +544,16 @@ when set, or checks `.openclaw` and `.openclaw-*` under `OPENCLAW_HOME`
 or your home directory. It reports only the repair copies. OpenClaw saves
 original conversation data in these copies when it repairs a transcript,
 so the provider offers advice only. [OpenClaw's transcript repair](https://github.com/openclaw/openclaw/blob/v2026.5.7/src/agents/session-file-repair.ts)
+
+## Check OpenCode diagnostic logs
+
+Run `devdoctor scan --provider opencode-logs --json` to measure current and
+legacy diagnostic logs. The provider checks
+`~/.local/share/opencode/log` by default and `$XDG_DATA_HOME/opencode/log`
+when `XDG_DATA_HOME` is set. It measures `opencode.log`, channel-specific
+`opencode-*.log` files, and older dated logs and `dev.log`. OpenCode can
+write to these files while running, so the provider offers advice only.
+[OpenCode troubleshooting](https://opencode.ai/docs/troubleshooting/)
 
 ## Check exo event logs
 

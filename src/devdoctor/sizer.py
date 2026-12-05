@@ -201,7 +201,8 @@ def _records(hardlinks: _Hardlinks) -> tuple[HardlinkRecord, ...]:
     )
 
 
-def _size_file(root: Path, st: os.stat_result) -> SizeResult:
+def size_file_from_stat(root: Path, st: os.stat_result) -> SizeResult:
+    """Size a regular file using metadata already collected by discovery."""
     """A path provider may name a file (a model, a disk image) rather than a directory."""
     hardlinks: _Hardlinks = {}
     allocated = allocated_bytes(st)
@@ -215,7 +216,7 @@ def _size_file(root: Path, st: os.stat_result) -> SizeResult:
 def _size_non_directory(root: Path, st: os.stat_result) -> SizeResult | None:
     """The result for a root that is not a tree to walk, or None when it is one."""
     if stat_mod.S_ISREG(st.st_mode):
-        return _size_file(root, st)
+        return size_file_from_stat(root, st)
     if stat_mod.S_ISLNK(st.st_mode) and not root.is_dir():
         # Deleting this entry unlinks the link and frees nothing; it was not unreadable.
         return SizeResult(0, (), (), newest_mtime=st.st_mtime)
