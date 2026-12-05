@@ -540,6 +540,70 @@ class ExoEventLogProvider(Provider):
         return [entry] if entry is not None else []
 
 
+_GROK_BUILD_BINARY_NAME = re.compile(
+    r"agent-host-[0-9]+\.[0-9]+\.[0-9]+-(?:macos|linux)-(?:aarch64|x86_64)"
+)
+
+
+class GrokBuildCliBinariesProvider(Provider):
+    name = "grok-build-cli-binaries"
+    family = "agents"
+    description = "Grok Build managed CLI binaries"
+    platforms = ("darwin", "linux")
+    risk = Risk.DANGEROUS
+    details = (
+        "Sizes versioned agent-host binaries in downloads under GROK_HOME (default ~/.grok). "
+        "Reports each installed binary as advice only without following launcher aliases."
+    )
+
+    def discover(self) -> list[Entry]:
+        home = Path(os.path.expanduser(os.environ.get("GROK_HOME") or "~/.grok")).absolute()
+        downloads = home / "downloads"
+        try:
+            if downloads.is_symlink():
+                return []
+            paths = sorted(downloads.iterdir())
+        except (FileNotFoundError, NotADirectoryError):
+            return []
+        except OSError:
+            self._note_skipped([downloads])
+            return []
+
+        advice = AdviceAction(
+            "Grok Build launchers can share this installed binary. "
+            "Leave installed versions for Grok Build to manage."
+        )
+        entries: list[Entry] = []
+        seen: set[tuple[int, int]] = set()
+        skipped: list[Path] = []
+        for path in paths:
+            if _GROK_BUILD_BINARY_NAME.fullmatch(path.name) is None:
+                continue
+            try:
+                info = path.lstat()
+            except OSError:
+                skipped.append(path)
+                continue
+            identity = (info.st_dev, info.st_ino)
+            if not stat.S_ISREG(info.st_mode) or identity in seen:
+                continue
+            seen.add(identity)
+            entry = _path_entry(
+                self,
+                path,
+                id_=str(path),
+                label=f"Grok Build CLI binary · {path.name}",
+                risk=self.risk,
+                actions=(advice,),
+                reclaimable=False,
+                sizing=size_file_from_stat(path, info),
+            )
+            if entry is not None:
+                entries.append(entry)
+        self._note_skipped(skipped)
+        return entries
+
+
 _OPENCLAW_SERVICE_LOG = re.compile(r"gateway(?:-[A-Za-z0-9_-]+)?(?:\.err)?\.log")
 _OPENCLAW_DATED_LOG = re.compile(
     r"openclaw(?:-[a-z0-9-]+)?-[0-9]{4}-[0-9]{2}-[0-9]{2}(?:\.[1-5])?\.log"
