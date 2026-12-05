@@ -1,8 +1,38 @@
 # Docs for agents
 
-Driving DevDoctor from an LLM or coding agent? This page is the contract.
-(It mirrors `.claude/skills/devdoctor/SKILL.md` in this repo, published here
-so agents outside this checkout can use it too.)
+## Diagnose low disk space in your agent
+
+Install DevDoctor from [GitHub Releases](https://github.com/katagun/devdoctor/releases)
+and make sure `devdoctor` and `python3` are on PATH in the agent's local shell.
+Copy the entire [`devdoctor` skill folder](https://github.com/katagun/devdoctor/tree/main/.agents/skills/devdoctor),
+including `scripts/`, into the skills directory for your client. In this
+repository the skill is already present in the project locations. Pi only
+loads those project skills after a [project trust decision](https://docs.pi.dev/latest/security#understand-project-trust).
+
+| Client | User skill directory | Example request |
+| --- | --- | --- |
+| [Claude Code](https://code.claude.com/docs/en/skills) | `~/.claude/skills/devdoctor/` | `/devdoctor Why did this build run out of disk space?` |
+| [Codex](https://learn.chatgpt.com/docs/build-skills) | `~/.agents/skills/devdoctor/` | `$devdoctor Why did this build run out of disk space?` |
+| [OpenCode](https://opencode.ai/docs/skills/) | `~/.config/opencode/skills/devdoctor/` | `Use the devdoctor skill to diagnose this no-space-left build error.` |
+| [Pi](https://docs.pi.dev/latest/skills) | `~/.agents/skills/devdoctor/` | `/skill:devdoctor Why did this build run out of disk space?` |
+
+Use a local session on the affected machine. The skill reports free space on
+the volume where the command runs and summarizes what DevDoctor's configured
+providers found. It distinguishes allocated size, known reclaim estimates,
+**Unknown** estimates, and advice. Locations on another or unidentified
+volume are labeled separately. A partial result includes counts of diagnostic
+messages and skipped paths when the scan reports them.
+
+The reporter exposes a fixed set of fields to the agent. It omits paths,
+labels, recipes, diagnostic text, and custom catalogue provider names. Its
+scan reads local metadata. The agent client may send the returned summary to
+its model. For full details, open the Disk page or run `devdoctor scan` in
+your local terminal.
+
+## CLI contract for agents
+
+The rest of this page describes direct CLI use. The portable skill runs only
+the read-only diagnosis above.
 
 ## Capabilities
 
@@ -47,8 +77,8 @@ so agents outside this checkout can use it too.)
 - Sizes are estimates: `footprint_bytes` (allocated),
   `reclaimable_bytes` (expected freeing), `shared_bytes` (hard-linked,
   counted once). Do not present estimates as measured freed bytes.
-- `diagnostics` lists unreadable paths and unavailable providers — mention
-  them so the human knows what the total excludes.
+- `diagnostics` can identify discovery failures and unreadable paths.
+  Summarize the limitations and keep the raw diagnostic text local.
 - The Rich table truncates when captured: always parse `--json`, never the
   human table.
 - `path` may be `null` (non-path entries like snapshots). `risk` is one of
