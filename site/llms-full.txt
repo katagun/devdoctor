@@ -454,6 +454,7 @@ always wins.
 | `codex-desktop-component-data` (macOS) | Component downloads, installed Chromium components, and certificate revocation data. Advice only. | dangerous |
 | `codex-desktop-update-staging` (macOS) | Sparkle's Codex update staging directory, sized for advice only | dangerous |
 | `codex-cli-storage` | `computer-use`, `plugins`, `cache`, and `.tmp` under `CODEX_HOME` (default `~/.codex`), sized for advice only | dangerous |
+| `codex-runtime-state` | Codex's `state_5.sqlite` database and its WAL and SHM sidecars, sized as one advice-only entry on macOS and Linux | dangerous |
 | `codex-runtimes-cache`, `exo-models` | Codex CLI downloaded runtimes, exo model weights | reclaimable |
 | `exo-event-log` | exo's `event_log` directory on macOS and Linux, sized as one advice-only entry | dangerous |
 | `git-worktrees` | Linked worktrees whose branches are fully integrated (anything else: advice) | reclaimable |
@@ -515,6 +516,17 @@ The entry reports disk usage as advice only because Sparkle may be preparing an
 update. With Codex active, open its app menu in the macOS menu bar and choose
 **Check for Updates**. Follow the prompt when you are ready to install and
 restart. See [OpenAI's desktop update instructions](https://help.openai.com/en/articles/20001275-chatgpt-work-and-codex).
+
+Run `devdoctor scan --provider codex-runtime-state --json` to measure
+`state_5.sqlite` and its `-wal` and `-shm` files. The provider measures
+allocated disk space from file metadata. Codex manages the database and its
+sidecars, which hold resumable runtime state.
+
+DevDoctor looks for the top-level `sqlite_home` setting in Codex's user
+`config.toml`, then checks `CODEX_SQLITE_HOME`, then uses `CODEX_HOME`
+(default `~/.codex`). Relative config paths are based on the config file's
+directory. Relative environment overrides are based on the scan's working
+directory. See [Codex's SQLite configuration](https://github.com/openai/codex/blob/main/codex-rs/config/src/config_toml.rs).
 
 Use `devdoctor scan --provider openclaw-gateway-logs --json` to check OpenClaw
 log usage. The provider looks in `logs/` under `OPENCLAW_STATE_DIR` or the

@@ -430,7 +430,7 @@ def test_scan_coverage_lists_what_no_provider_accounts_for(tmp_path, monkeypatch
     }
 
 
-def test_scan_coverage_excludes_codex_indexes_without_hiding_other_files(tmp_path, monkeypatch):
+def test_scan_coverage_excludes_codex_databases_without_hiding_other_files(tmp_path, monkeypatch):
     home = tmp_path / "home"
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.delenv("CODEX_HOME", raising=False)
@@ -447,14 +447,22 @@ def test_scan_coverage_excludes_codex_indexes_without_hiding_other_files(tmp_pat
         "thread_history_1.sqlite-wal",
         "logs_2.sqlite",
         "logs_2.sqlite-shm",
+        "state_5.sqlite",
+        "state_5.sqlite-wal",
+        "state_5.sqlite-shm",
     ):
         (codex / name).write_bytes(b"x" * 4096)
 
     result = CliRunner().invoke(build_cli(FakeShell()), ["scan", "--json", "--coverage"])
 
     assert result.exit_code == 0, result.output
-    coverage = json.loads(result.output)["coverage"]
-    assert coverage["classified_bytes"] == 4 * 4096
+    report = json.loads(result.output)
+    [state] = [entry for entry in report["entries"] if entry["provider"] == "codex-runtime-state"]
+    assert state["footprint_bytes"] == 3 * 4096
+    assert state["reclaimable_bytes"] is None
+    assert [action["kind"] for action in state["actions"]] == ["advice"]
+    coverage = report["coverage"]
+    assert coverage["classified_bytes"] == 7 * 4096
     assert coverage["unclassified"] == [
         {"path": str(cache.resolve()), "bytes": 8192, "files_only": False},
         {"path": str(codex.resolve()), "bytes": 4096, "files_only": True},
