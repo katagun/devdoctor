@@ -9,6 +9,33 @@ See [RELEASING.md](RELEASING.md) for the release process.
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-05
+
+### Added
+
+- **Portable DevDoctor skill.** Claude Code, Codex, OpenCode, and Pi can
+  diagnose disk-space problems using a concise, redacted report.
+  ([#217](https://github.com/katagun/devdoctor/pull/217))
+- **Local cleanup review links.** Agents can open suggested entries in
+  DevDoctor. The user reviews the scope and confirms cleanup in the
+  local UI. ([#218](https://github.com/katagun/devdoctor/pull/218))
+- **Task disk comparisons.** Capture a baseline and compare the same
+  workspace and selected Git worktrees after a task. The report shows
+  shared cache growth separately.
+  ([#219](https://github.com/katagun/devdoctor/pull/219))
+- **OpenCode diagnostic logs.** The scan reports these logs as advice only
+  on macOS and Linux and honors `XDG_DATA_HOME`.
+  ([#210](https://github.com/katagun/devdoctor/pull/210))
+
+### Fixed
+
+- Web cleanup refreshes only affected providers, so partially pruned caches
+  show their remaining footprint. The cleanup summary shows **Unknown**
+  for unavailable reclaim estimates and reports measured free-space changes
+  separately. ([#211](https://github.com/katagun/devdoctor/pull/211))
+- Read-only OpenCode session counts support both `session` and `session_v2`
+  databases. ([#209](https://github.com/katagun/devdoctor/pull/209))
+
 ## [0.5.0] - 2026-12-04
 
 ### Added
@@ -563,7 +590,8 @@ See [RELEASING.md](RELEASING.md) for the release process.
 - **Supply-chain hardening** — third-party GitHub Actions are pinned to commit
   SHAs, and CodeQL plus Dependabot keep code and dependencies under watch.
 
-[Unreleased]: https://github.com/katagun/devdoctor/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/katagun/devdoctor/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/katagun/devdoctor/releases/tag/v0.6.0
 [0.5.0]: https://github.com/katagun/devdoctor/releases/tag/v0.5.0
 [0.4.0]: https://github.com/katagun/devdoctor/releases/tag/v0.4.0
 [0.3.0]: https://github.com/katagun/devdoctor/releases/tag/v0.3.0
