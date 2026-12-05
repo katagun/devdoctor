@@ -300,6 +300,44 @@ devdoctor history                    # past runs, newest first
 devdoctor history 1                  # the newest run, entry by entry
 ```
 
+## `devdoctor task-disk` — measure disk change during a task
+
+Capture a baseline before the task and compare from the same workspace.
+Within a Git checkout, DevDoctor uses the top of the current worktree and
+requires Git 2.36 or newer to list linked checkouts. Add `--worktree` for each linked checkout you want to measure separately.
+
+```sh
+BASELINE=$(devdoctor task-disk baseline --worktree ../my-task-worktree)
+# Run the task, then compare.
+devdoctor task-disk compare --from "$BASELINE"
+devdoctor task-disk compare --from "$BASELINE" --json
+devdoctor task-disk compare --from "$BASELINE" --details
+```
+
+Both commands accept `--workspace PATH`. A comparison reuses the baseline's
+worktrees and cache providers, so you can compare from a subdirectory of
+the same Git checkout. A missing baseline or a different checkout requires
+a fresh baseline.
+
+Workspace and worktree measurements cover files and directories on each
+root's volume. The report separates recognized project artifacts, such as
+nested `node_modules`, from the directory around them. Git metadata,
+unselected linked worktrees, nested Git checkouts that are discovered, and
+DevDoctor's own data directory are excluded. Symlink targets stay outside
+the walk.
+
+Shared caches have their own section. The default providers are npm, pip,
+pnpm, and uv. Repeat `--shared-provider ID` on the baseline to choose different
+cache providers. The comparison reports overlap, changes in worktree or
+cache locations, and missing measurements. Numbers describe measured disk
+allocation during the interval. Other processes can contribute.
+
+Local task baselines keep sizes, scope, and timestamps under
+`task-snapshots` in DevDoctor's configured data directory. DevDoctor keeps
+the newest 50. Comparisons read the baseline and leave it available for
+another comparison. Use `--json` for a compact report without paths and
+`--details` in your terminal for the full list and local paths.
+
 ## `devdoctor providers` — what is available here
 
 Lists registered providers and whether each is available on this machine
@@ -834,10 +872,25 @@ change, and remaining footprints when available. To share a result, copy
 just the outcome counts and free-space change from the local summary. The
 review link is for opening the preview on the same machine.
 
+## Compare disk usage before and after a task
+
+Capture an explicit baseline when the user wants to measure a task. From
+the affected workspace, run `devdoctor task-disk baseline` and keep its
+printed ID. Add `--worktree PATH` for each linked checkout involved in the
+task. Then run `devdoctor task-disk compare --from BASELINE --json` from
+the same workspace. Use the same `--workspace PATH` on both commands if
+your shell is elsewhere.
+
+Report workspace changes, selected worktree changes, and shared cache
+changes separately. Report missing measurements as **Unknown** and mention
+scope changes. These are changes during the interval. Other processes
+and worktrees can contribute. The user can run the comparison with
+`--details` locally to see the paths. See the [CLI reference](cli-reference.md#devdoctor-task-disk--measure-disk-change-during-a-task).
+
 ## CLI contract for agents
 
 The rest of this page describes direct CLI use. The portable skill offers
-read-only diagnosis and can open a review for the user.
+read-only diagnosis, task disk comparison, and local cleanup review.
 
 ## Capabilities
 

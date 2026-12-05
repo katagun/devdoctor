@@ -18,7 +18,7 @@ from devdoctor.providers._walk import (
     DepthBudget,
 )
 from devdoctor.providers.base import Provider, _stat_kwargs
-from devdoctor.sizer import SizeResult, size_many
+from devdoctor.sizer import FileId, SizeResult, size_many
 from devdoctor.types import AdviceAction, DeletePathAction, DiskUsage, Entry, Risk
 from devdoctor.units import human_bytes
 
@@ -94,12 +94,21 @@ class _ProjectIndex:
 class ProjectArtifactIndex:
     """One bounded filesystem index shared by all project providers in a scan."""
 
-    def __init__(self) -> None:
+    def __init__(
+        self, roots: tuple[Path, ...] | None = None, *, exclude: frozenset[FileId] = frozenset()
+    ) -> None:
+        self._roots = roots
+        self._exclude = exclude
         self._lock = threading.Lock()
         self._index: _ProjectIndex | None = None
 
     def candidates(self, query: str) -> tuple[tuple[Path, Path], ...]:
         return self._built().matches[query]
+
+    def artifact_paths(self) -> tuple[Path, ...]:
+        return tuple(
+            path for candidates in self._built().matches.values() for _, path in candidates
+        )
 
     def git_candidates(self) -> GitCandidates:
         return self._built().git
@@ -107,17 +116,17 @@ class ProjectArtifactIndex:
     def _built(self) -> _ProjectIndex:
         with self._lock:
             if self._index is None:
-                self._index = _index_projects()
+                self._index = _index_projects(self._roots, self._exclude)
             return self._index
 
 
-def _index_projects() -> _ProjectIndex:
+def _index_projects(roots: tuple[Path, ...] | None, exclude: frozenset[FileId]) -> _ProjectIndex:
     matches: dict[str, list[tuple[Path, Path]]] = {query: [] for query in _PROJECT_QUERIES}
     seen_artifacts: set[tuple[int, int]] = set()
     repositories: list[Path] = []
     pointers: list[WorktreePointer] = []
     folder_children: list[Path] = []
-    for root in _roots():
+    for root in _roots() if roots is None else roots:
         try:
             root_dev = root.lstat().st_dev
         except OSError:
@@ -144,14 +153,14 @@ def _index_projects() -> _ProjectIndex:
             for query, (marker_names, artifact_names) in _PROJECT_QUERIES.items():
                 if marker_names & names:
                     for artifact, key in _artifact_dirs(project, artifact_names):
-                        if key not in seen_artifacts:
+                        if key not in seen_artifacts and key not in exclude:
                             seen_artifacts.add(key)
                             matches[query].append((project, artifact))
 
             dirnames[:] = [
                 name
                 for name in dirnames
-                if _walkable_child(project, name, _ALL_ARTIFACT_NAMES, root_dev)
+                if _walkable_child(project, name, _ALL_ARTIFACT_NAMES, root_dev, exclude)
             ]
             budget.descend(dirpath, dirnames, reset=bool(PROJECT_MARKER_FILES & names))
     return _ProjectIndex(
@@ -197,6 +206,7 @@ def _walkable_child(
     name: str,
     artifact_names: frozenset[str],
     root_dev: int,
+    exclude: frozenset[FileId],
 ) -> bool:
     if name in _PRUNE_DIRS or name in artifact_names:
         return False
@@ -204,7 +214,11 @@ def _walkable_child(
         metadata = (project / name).lstat()
     except OSError:
         return False
-    return metadata.st_dev == root_dev and stat_mod.S_ISDIR(metadata.st_mode)
+    return (
+        metadata.st_dev == root_dev
+        and stat_mod.S_ISDIR(metadata.st_mode)
+        and (metadata.st_dev, metadata.st_ino) not in exclude
+    )
 
 
 @dataclass(frozen=True)

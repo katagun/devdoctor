@@ -126,6 +126,44 @@ devdoctor history                    # past runs, newest first
 devdoctor history 1                  # the newest run, entry by entry
 ```
 
+## `devdoctor task-disk` — measure disk change during a task
+
+Capture a baseline before the task and compare from the same workspace.
+Within a Git checkout, DevDoctor uses the top of the current worktree and
+requires Git 2.36 or newer to list linked checkouts. Add `--worktree` for each linked checkout you want to measure separately.
+
+```sh
+BASELINE=$(devdoctor task-disk baseline --worktree ../my-task-worktree)
+# Run the task, then compare.
+devdoctor task-disk compare --from "$BASELINE"
+devdoctor task-disk compare --from "$BASELINE" --json
+devdoctor task-disk compare --from "$BASELINE" --details
+```
+
+Both commands accept `--workspace PATH`. A comparison reuses the baseline's
+worktrees and cache providers, so you can compare from a subdirectory of
+the same Git checkout. A missing baseline or a different checkout requires
+a fresh baseline.
+
+Workspace and worktree measurements cover files and directories on each
+root's volume. The report separates recognized project artifacts, such as
+nested `node_modules`, from the directory around them. Git metadata,
+unselected linked worktrees, nested Git checkouts that are discovered, and
+DevDoctor's own data directory are excluded. Symlink targets stay outside
+the walk.
+
+Shared caches have their own section. The default providers are npm, pip,
+pnpm, and uv. Repeat `--shared-provider ID` on the baseline to choose different
+cache providers. The comparison reports overlap, changes in worktree or
+cache locations, and missing measurements. Numbers describe measured disk
+allocation during the interval. Other processes can contribute.
+
+Local task baselines keep sizes, scope, and timestamps under
+`task-snapshots` in DevDoctor's configured data directory. DevDoctor keeps
+the newest 50. Comparisons read the baseline and leave it available for
+another comparison. Use `--json` for a compact report without paths and
+`--details` in your terminal for the full list and local paths.
+
 ## `devdoctor providers` — what is available here
 
 Lists registered providers and whether each is available on this machine
