@@ -147,7 +147,7 @@ devdoctor clean --execute --provider time-machine-local-snapshots
 
 ```bash
 # Install the GitHub release wheel with the web extra
-uv tool install 'devdoctor[web] @ https://github.com/katagun/devdoctor/releases/download/v0.4.0/devdoctor-0.4.0-py3-none-any.whl'
+uv tool install 'devdoctor[web] @ https://github.com/katagun/devdoctor/releases/download/v0.5.0/devdoctor-0.5.0-py3-none-any.whl'
 
 # Launch
 devdoctor serve
