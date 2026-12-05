@@ -75,6 +75,10 @@ devdoctor history 1                  # the newest run, entry by entry</code></pr
 <h2><code>providers</code> — what is available here</h2>
 <p>Lists registered providers and whether each is available on this machine. See the <a href="providers.html">provider catalogue</a> for paths and cleanup actions.</p>
 
+<h2><code>review</code> — open recommendations in the local UI</h2>
+<pre><code>devdoctor review --port 8731 --provider pip-cache --provider pnpm-store --open</code></pre>
+<p>Use the port printed by the running local UI. The command prints an expiring link containing only an opaque reference. Repeat <code>--provider</code> for up to six provider IDs. <code>--open</code> opens the link in the default browser. Execution is controlled by the usual prompts and final confirmation inside DevDoctor. See <a href="agents.html">Docs for agents</a>.</p>
+
 <h2><code>serve</code> — local web UI</h2>
 <pre><code>devdoctor serve                         # needs the web extra; opens a browser tab
 devdoctor serve --port 8731 --no-browser</code></pre>

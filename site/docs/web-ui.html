@@ -31,7 +31,7 @@ devdoctor serve --port 8731 --no-browser</code></pre>
 
 <h2>API (all under <code>/api</code>, loopback only)</h2>
 <p>Disk: <code>GET /api/health</code> · <code>GET /api/scan</code> · <code>GET /api/disk/scan</code> · <code>GET /api/disk/coverage</code> · <code>GET /api/scan/progress</code> (server-sent events) · <code>GET /api/providers</code> · <code>POST /api/recipe</code> · <code>GET /api/disk-usage</code> · <code>GET /api/snapshots</code> · <code>POST /api/snapshots</code> · <code>GET /api/snapshots/{name}</code> · <code>GET /api/diff</code> · <code>GET /api/history</code> · <code>GET /api/dashboard/disk-summary</code>.</p>
-<p>Cleanup jobs (the wizard backend): <code>POST /api/clean/jobs</code> · <code>GET /api/clean/jobs/{job_id}/events</code> (SSE) · <code>POST /api/clean/jobs/{job_id}/answer</code> · <code>POST /api/clean/jobs/{job_id}/confirm</code> · <code>POST /api/clean/jobs/{job_id}/cancel</code>.</p>
+<p>Cleanup reviews and jobs (the wizard backend): <code>POST /api/clean/reviews</code> · <code>GET /api/clean/reviews/{token}</code> (preview) · <code>POST /api/clean/jobs</code> · <code>GET /api/clean/jobs/{job_id}/events</code> (SSE) · <code>POST /api/clean/jobs/{job_id}/answer</code> · <code>POST /api/clean/jobs/{job_id}/confirm</code> · <code>POST /api/clean/jobs/{job_id}/cancel</code>.</p>
 <p>Memory: <code>GET /api/memory</code> · <code>/api/memory/history</code> · <code>/api/memory/snapshots*</code> · <code>/api/memory/sources</code> · <code>/api/memory/providers</code> · <code>/api/memory/workloads</code> · <code>POST /api/memory/plan</code> · <code>POST /api/memory/actions</code>.</p>
 
 <h2>Developing the UI</h2>

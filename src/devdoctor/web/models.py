@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field
 
@@ -38,12 +38,19 @@ class ProviderInfo(BaseModel):
     recipe_template: list[str] | None = None
 
 
+class CleanupReviewCreate(BaseModel):
+    providers: list[Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9-]{0,63}$")]] = Field(
+        min_length=1, max_length=6
+    )
+
+
 class CleanJobCreate(BaseModel):
     # Upper bound guards against a pathological request; a real scan never
     # produces anywhere near this many entries.
     entry_ids: list[str] = Field(min_length=1, max_length=10_000)
     yes_safe: bool = False
     allow_dangerous: bool = False
+    review_token: str | None = Field(default=None, max_length=32)
 
 
 class CleanJobCreated(BaseModel):

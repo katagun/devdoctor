@@ -306,6 +306,18 @@ Lists registered providers and whether each is available on this machine
 and reports missing binaries and unsupported platforms. See the
 [provider catalogue](providers.md) for each provider's paths and cleanup actions.
 
+## `devdoctor review` — open recommendations in the local UI
+
+```sh
+devdoctor review --port 8731 --provider pip-cache --provider pnpm-store --open
+```
+
+Use the port printed by the running local UI. The command prints an
+expiring link containing only an opaque reference. Repeat `--provider` for
+up to six provider IDs. `--open` opens the link in the default browser. The
+usual prompts and final confirmation inside DevDoctor control execution.
+See [Docs for agents](agents.md#open-recommendations-in-devdoctor).
+
 ## `devdoctor serve` — local web UI
 
 ```bash
@@ -375,9 +387,12 @@ Disk:
   `GET /api/snapshots/{name}`, `GET /api/diff`, `GET /api/history`,
   `GET /api/dashboard/disk-summary`.
 
-Cleanup jobs (the wizard backend):
+Cleanup reviews and jobs (the wizard backend):
 
-- `POST /api/clean/jobs` — start a cleanup job.
+- `POST /api/clean/reviews` — accept suggested provider IDs and return an opaque token.
+- `GET /api/clean/reviews/{token}` — load a preview for the local review.
+- `POST /api/clean/jobs` — check the selection and prepare a cleanup job.
+  With a review token, the selection must still match the reviewed entries.
 - `GET /api/clean/jobs/{job_id}/events` — SSE stream of plan, prompts,
   per-entry results.
 - `POST /api/clean/jobs/{job_id}/answer` — answer a per-entry prompt.
@@ -795,10 +810,34 @@ scan reads local metadata. The agent client may send the returned summary to
 its model. For full details, open the Disk page or run `devdoctor scan` in
 your local terminal.
 
+## Open recommendations in DevDoctor
+
+When asked to review your suggestions, use the port shown by the running
+local UI and pass the suggested DevDoctor provider IDs. Repeat `--provider`
+for up to six providers.
+
+```sh
+devdoctor review --port 8731 --provider pip-cache --provider pnpm-store
+```
+
+Give the user the printed link, or add `--open` to open it on request.
+DevDoctor measures the suggested providers and previews up to two of the
+largest findings per provider. The link holds an opaque token and lasts up to
+15 minutes while that DevDoctor instance is running. If it expires or the
+findings change, create a fresh one. Start a stopped UI with
+`devdoctor serve --port 8731` and use the new instance's port.
+
+The user chooses what to include, answers the usual prompts, and confirms
+in DevDoctor. Advice and dangerous entries in an agent review are guidance
+only. After cleanup, the summary shows outcomes, measured free-space
+change, and remaining footprints when available. To share a result, copy
+just the outcome counts and free-space change from the local summary. The
+review link is for opening the preview on the same machine.
+
 ## CLI contract for agents
 
-The rest of this page describes direct CLI use. The portable skill runs only
-the read-only diagnosis above.
+The rest of this page describes direct CLI use. The portable skill offers
+read-only diagnosis and can open a review for the user.
 
 ## Capabilities
 

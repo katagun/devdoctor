@@ -24,8 +24,13 @@
 </table>
 <p>Use a local session on the affected machine. The skill reports free space on the working directory’s volume and summarizes what configured providers found. It distinguishes allocated size, known reclaim estimates, <b>Unknown</b> estimates, and advice. Locations on another or unidentified volume are labeled separately.</p>
 <p>The reporter omits paths, labels, recipes, diagnostic text, and custom catalogue provider names. The agent client may send the returned summary to its model. For full details, open the Disk page or run <code>devdoctor scan</code> in your local terminal.</p>
+<h2>Open recommendations in DevDoctor</h2>
+<p>Use the port shown by the running local UI. Pass the suggested provider IDs using up to six repeatable <code>--provider</code> options.</p>
+<pre><code>devdoctor review --port 8731 --provider pip-cache --provider pnpm-store</code></pre>
+<p>Give the user the printed link, or add <code>--open</code> to open it on request. DevDoctor previews up to two of the largest findings per provider. The link contains an opaque token and lasts up to 15 minutes while that local instance is running. Create a fresh link if it expires or the findings change. Start a stopped UI with <code>devdoctor serve --port 8731</code>.</p>
+<p>The user selects entries and confirms in DevDoctor. Advice and dangerous entries are guidance only. Afterward, the local summary shows outcomes, measured free-space change, and remaining footprints when available. Share just the outcome counts and free-space change if needed.</p>
 <h2>CLI contract for agents</h2>
-<p>The rest of this page describes direct CLI use. The portable skill runs only the read-only diagnosis above.</p>
+<p>The portable skill offers read-only diagnosis and can open a review for the user. The rest of this page describes direct CLI use.</p>
 
 <h2>Capabilities</h2>
 <ul>

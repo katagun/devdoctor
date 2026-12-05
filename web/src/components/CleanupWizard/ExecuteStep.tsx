@@ -12,12 +12,12 @@ import { formatReclaimEstimate } from "@/lib/format";
 
 export function ExecuteStep() {
   const { state, answerPrompt, confirm, cancel } = useWizardContext();
-  const progressList = state.entries.map((e) =>
+  const approved = state.entries.filter((entry) => state.enabled.has(entry.id));
+  const progressList = approved.map((e) =>
     state.progress[e.id] ?? { entry_id: e.id, status: "pending", freed_bytes: 0, consoleLines: [] },
   );
   const doneCount = progressList.filter((p) => p.status !== "pending" && p.status !== "running").length;
   const activePrompt = state.pendingPrompts[0] ?? null;
-  const approved = state.entries.filter((entry) => state.enabled.has(entry.id));
   const approvedEstimate = formatReclaimEstimate(
     approved.reduce((sum, entry) => sum + (entry.reclaimable_bytes ?? 0), 0),
     approved.some((entry) => entry.reclaimable_bytes === null),
@@ -26,7 +26,7 @@ export function ExecuteStep() {
     progressList.reduce((sum, entry) => sum + entry.freed_bytes, 0),
     progressList.some((entry) => "estimate_unknown" in entry && entry.estimate_unknown),
   );
-  const pct = state.entries.length ? (doneCount / state.entries.length) * 100 : 0;
+  const pct = approved.length ? (doneCount / approved.length) * 100 : 0;
 
   return (
     <div className="font-mono text-[11px]">
@@ -44,7 +44,7 @@ export function ExecuteStep() {
           />
         </div>
         <div className="text-text-muted text-[10px] mt-1.5">
-          {doneCount} of {state.entries.length}
+          {doneCount} of {approved.length}
         </div>
       </div>
 

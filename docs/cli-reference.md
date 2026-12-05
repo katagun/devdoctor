@@ -132,6 +132,18 @@ Lists registered providers and whether each is available on this machine
 and reports missing binaries and unsupported platforms. See the
 [provider catalogue](providers.md) for each provider's paths and cleanup actions.
 
+## `devdoctor review` — open recommendations in the local UI
+
+```sh
+devdoctor review --port 8731 --provider pip-cache --provider pnpm-store --open
+```
+
+Use the port printed by the running local UI. The command prints an
+expiring link containing only an opaque reference. Repeat `--provider` for
+up to six provider IDs. `--open` opens the link in the default browser. The
+usual prompts and final confirmation inside DevDoctor control execution.
+See [Docs for agents](agents.md#open-recommendations-in-devdoctor).
+
 ## `devdoctor serve` — local web UI
 
 ```bash
