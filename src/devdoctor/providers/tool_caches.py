@@ -650,11 +650,13 @@ class OpenClawTranscriptBackupsProvider(Provider):
             if st.st_nlink > 1
         )
         size = sum(allocations.values())
+        count = len(files)
+        noun = "file" if count == 1 else "files"
         return Entry(
             provider=self.name,
             id=str(directory),
             path=directory,
-            label=f"OpenClaw transcript repair backups · {len(files)} files",
+            label=f"OpenClaw transcript repair backups · {count:,} {noun}",
             size_bytes=size,
             mtime=max(st.st_mtime for st in files.values()),
             risk=self.risk,

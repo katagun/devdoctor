@@ -111,6 +111,7 @@ def test_transcript_backups_only_claim_regular_repair_copies(tmp_path, monkeypat
     [entry] = provider.discover()
 
     assert entry.path == sessions
+    assert entry.label == "OpenClaw transcript repair backups · 3 files"
     assert set(entry.coverage_paths) == {backup, topic, duplicate}
     assert entry.footprint_bytes == 2000
     assert entry.reclaimable_bytes is None
@@ -163,6 +164,7 @@ def test_coverage_excludes_repair_backups_without_hiding_session_history(tmp_pat
 
     assert result.exit_code == 0, result.output
     report = json.loads(result.output)
+    assert report["entries"][0]["label"] == "OpenClaw transcript repair backups · 1 file"
     assert report["coverage"]["classified_bytes"] == 1000
     assert report["coverage"]["unclassified"] == [
         {"path": str(sessions.resolve()), "bytes": 3000, "files_only": False}
