@@ -1,5 +1,9 @@
+import json
 from pathlib import Path
 
+from click.testing import CliRunner
+
+from devdoctor.cli import build_cli
 from devdoctor.providers import tool_caches
 from devdoctor.registry import load_providers
 from devdoctor.types import AdviceAction, Risk
@@ -70,3 +74,96 @@ def test_openclaw_honors_configured_state_and_macos_service_logs(tmp_path, monke
 
     monkeypatch.delenv("OPENCLAW_STATE_DIR")
     assert {entry.path for entry in provider.discover()} == {default, macos}
+
+
+def test_transcript_backups_only_claim_regular_repair_copies(tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    agents = tmp_path / ".openclaw" / "agents"
+    sessions = agents / "main" / "sessions"
+    backup = _file(sessions / "test_run-001.jsonl.bak-1001-1796130008285")
+    topic = _file(sessions / "test_run-002-topic-work%2Ftopic.jsonl.bak-1001-1796130008285")
+    duplicate = sessions / "test_run-001.jsonl.bak-1001-1796130008286"
+    duplicate.hardlink_to(backup)
+    for name in (
+        "test_run-001.jsonl",
+        "test_run-001.jsonl.reset.2026-12-04T12-00-00Z",
+        "test_run-001.jsonl.deleted.2026-12-04T12-00-00Z",
+        "test_run-001.jsonl.bak.2026-12-04T12-00-00Z",
+        "test_run-001.jsonl.bak-1001-1796130008285.tmp",
+        "test_run-001.trajectory.jsonl",
+        "test_run-001.trajectory.jsonl.bak-1001-1796130008285",
+        "sessions.json",
+        "sessions.json.bak-1001-1796130008285",
+    ):
+        _file(sessions / name)
+    (sessions / "link.jsonl.bak-1001-1796130008285").symlink_to(backup)
+    _file(sessions / "folder.jsonl.bak-1001-1796130008285" / backup.name)
+    _file(agents / "main" / "agent" / "openclaw-agent.sqlite")
+    _file(tmp_path / "elsewhere" / "sessions" / "other.jsonl.bak-1001-1796130008285")
+    (agents / "linked").symlink_to(tmp_path / "elsewhere", target_is_directory=True)
+    (agents / "other").mkdir()
+    (agents / "other" / "sessions").symlink_to(sessions, target_is_directory=True)
+
+    shell = FakeShell()
+    provider = next(p for p in load_providers(shell) if p.name == "openclaw-transcript-backups")
+    assert provider.family == "agents"
+    assert provider.available()
+    [entry] = provider.discover()
+
+    assert entry.path == sessions
+    assert set(entry.coverage_paths) == {backup, topic, duplicate}
+    assert entry.footprint_bytes == 2000
+    assert entry.reclaimable_bytes is None
+    assert entry.risk is Risk.DANGEROUS
+    assert entry.recipe == []
+    [advice] = entry.cleanup_actions()
+    assert isinstance(advice, AdviceAction)
+    assert "can hold conversation history" in advice.message
+    assert not shell.calls
+
+
+def test_transcript_backups_follow_state_and_profile_overrides(tmp_path, monkeypatch) -> None:
+    home = tmp_path / "home"
+    state_home = tmp_path / "service-home"
+    override = tmp_path / "custom OpenClaw"
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("OPENCLAW_HOME", str(state_home))
+    monkeypatch.setenv("OPENCLAW_STATE_DIR", str(override))
+    filename = "session.jsonl.bak-1001-1796130008285"
+    configured = _file(override / "agents" / "main" / "sessions" / filename)
+    default = _file(state_home / ".openclaw" / "agents" / "main" / "sessions" / filename)
+    second = _file(state_home / ".openclaw" / "agents" / "second" / "sessions" / filename)
+    profile = _file(state_home / ".openclaw-dev" / "agents" / "main" / "sessions" / filename)
+    (state_home / ".openclaw-alias").symlink_to(state_home / ".openclaw", target_is_directory=True)
+    _file(home / ".openclaw" / "agents" / "main" / "sessions" / filename)
+    provider = tool_caches.OpenClawTranscriptBackupsProvider(FakeShell())
+
+    assert [entry.coverage_paths for entry in provider.discover()] == [(configured,)]
+
+    monkeypatch.delenv("OPENCLAW_STATE_DIR")
+    assert {entry.coverage_paths for entry in provider.discover()} == {
+        (default,),
+        (second,),
+        (profile,),
+    }
+
+
+def test_coverage_excludes_repair_backups_without_hiding_session_history(tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    paths_yaml = tmp_path / "paths.yaml"
+    paths_yaml.write_text("[]\n")
+    monkeypatch.setenv("DEVDOCTOR_PATHS_YAML", str(paths_yaml))
+    sessions = home / ".openclaw" / "agents" / "main" / "sessions"
+    _file(sessions / "test_run.jsonl.bak-1001-1796130008285")
+    _file(sessions / "test_run.jsonl")
+    _file(sessions / "sessions.json")
+    _file(sessions / "test_run.trajectory.jsonl")
+
+    result = CliRunner().invoke(build_cli(FakeShell()), ["scan", "--coverage", "--json"])
+
+    assert result.exit_code == 0, result.output
+    report = json.loads(result.output)
+    assert report["coverage"]["classified_bytes"] == 1000
+    assert report["coverage"]["unclassified"] == [
+        {"path": str(sessions.resolve()), "bytes": 3000, "files_only": False}
+    ]

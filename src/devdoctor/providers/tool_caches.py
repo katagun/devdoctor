@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 
 from devdoctor.providers.base import Provider, _stat_kwargs
-from devdoctor.sizer import SizeResult, size_many, size_path_detailed
+from devdoctor.sizer import SizeResult, allocated_bytes, size_many, size_path_detailed
 from devdoctor.types import (
     AdviceAction,
     CleanupAction,
@@ -502,6 +502,18 @@ _OPENCLAW_SERVICE_LOG = re.compile(r"gateway(?:-[A-Za-z0-9_-]+)?(?:\.err)?\.log"
 _OPENCLAW_DATED_LOG = re.compile(
     r"openclaw(?:-[a-z0-9-]+)?-[0-9]{4}-[0-9]{2}-[0-9]{2}(?:\.[1-5])?\.log"
 )
+_OPENCLAW_REPAIR_BACKUP = re.compile(
+    r"(?P<session>[A-Za-z0-9][A-Za-z0-9._-]{0,127}(?:-topic-[A-Za-z0-9.!~*'()_%+-]*)?)"
+    r"\.jsonl\.bak-[0-9]+-[0-9]{13}"
+)
+
+
+def _openclaw_state_dirs() -> list[Path]:
+    configured = os.environ.get("OPENCLAW_STATE_DIR")
+    if configured:
+        return [Path(configured).expanduser().absolute()]
+    home = Path(os.environ.get("OPENCLAW_HOME") or Path.home()).expanduser().absolute()
+    return [home / ".openclaw", *sorted(home.glob(".openclaw-*"))]
 
 
 class OpenClawGatewayLogsProvider(Provider):
@@ -516,17 +528,9 @@ class OpenClawGatewayLogsProvider(Provider):
     )
 
     def discover(self) -> list[Entry]:
-        home = Path.home()
-        state_home = Path(os.environ.get("OPENCLAW_HOME") or home).expanduser().absolute()
-        configured = os.environ.get("OPENCLAW_STATE_DIR")
-        states = (
-            [Path(configured).expanduser().absolute()]
-            if configured
-            else [state_home / ".openclaw", *sorted(state_home.glob(".openclaw-*"))]
-        )
-        directories = [state / "logs" for state in states]
+        directories = [state / "logs" for state in _openclaw_state_dirs()]
         if sys.platform == "darwin":
-            directories.append(home / "Library" / "Logs" / "openclaw")
+            directories.append(Path.home() / "Library" / "Logs" / "openclaw")
 
         logs: dict[Path, AdviceAction] = {}
         for directory in dict.fromkeys(directories):
@@ -579,6 +583,94 @@ class OpenClawGatewayLogsProvider(Provider):
             if is_file:
                 logs[path] = AdviceAction(advice)
         return logs
+
+
+class OpenClawTranscriptBackupsProvider(Provider):
+    name = "openclaw-transcript-backups"
+    family = "agents"
+    description = "OpenClaw session transcript repair backups"
+    platforms = ("darwin", "linux")
+    risk = Risk.DANGEROUS
+    details = (
+        "Sizes legacy transcript-repair backups in OpenClaw's per-agent sessions "
+        "directories. Reports one advice-only entry per directory."
+    )
+
+    def discover(self) -> list[Entry]:
+        entries: list[Entry] = []
+        seen_directories: set[str] = set()
+        for state in _openclaw_state_dirs():
+            agents = state / "agents"
+            if agents.is_symlink():
+                continue
+            for directory in sorted(agents.glob("*/sessions")):
+                if directory.parent.is_symlink() or directory.is_symlink():
+                    continue
+                real_directory = os.path.realpath(directory)
+                if real_directory in seen_directories:
+                    continue
+                seen_directories.add(real_directory)
+                entry = self._backup_entry(directory)
+                if entry is not None:
+                    entries.append(entry)
+        return entries
+
+    def _backup_entry(self, directory: Path) -> Entry | None:
+        try:
+            paths = sorted(directory.iterdir())
+        except (FileNotFoundError, NotADirectoryError):
+            return None
+        except OSError:
+            self._note_skipped([directory])
+            return None
+
+        files: dict[Path, os.stat_result] = {}
+        skipped: list[Path] = []
+        for path in paths:
+            match = _OPENCLAW_REPAIR_BACKUP.fullmatch(path.name)
+            if match is None or match["session"].endswith(".trajectory"):
+                continue
+            try:
+                info = path.lstat()
+            except OSError:
+                skipped.append(path)
+                continue
+            if stat.S_ISREG(info.st_mode):
+                files[path] = info
+        self._note_skipped(skipped)
+        if not files:
+            return None
+
+        allocations = {(st.st_dev, st.st_ino): allocated_bytes(st) for st in files.values()}
+        hardlinks = tuple(
+            HardlinkRecord(
+                st.st_dev, st.st_ino, allocations[st.st_dev, st.st_ino], st.st_nlink, (str(path),)
+            )
+            for path, st in files.items()
+            if st.st_nlink > 1
+        )
+        size = sum(allocations.values())
+        return Entry(
+            provider=self.name,
+            id=str(directory),
+            path=directory,
+            label=f"OpenClaw transcript repair backups · {len(files)} files",
+            size_bytes=size,
+            mtime=max(st.st_mtime for st in files.values()),
+            risk=self.risk,
+            recipe=[],
+            usage=DiskUsage(size, None),
+            actions=(
+                AdviceAction(
+                    "OpenClaw keeps the original transcript here when it repairs a session. "
+                    "These copies can hold conversation history. "
+                    "Keep them available for recovery until you have reviewed them."
+                ),
+            ),
+            hardlinks=hardlinks,
+            coverage_paths=tuple(files),
+            **_stat_kwargs(directory),
+        )
 
 
 class NuGetCacheProvider(Provider):
