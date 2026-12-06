@@ -77,6 +77,101 @@ def test_openclaw_honors_configured_state_and_macos_service_logs(tmp_path, monke
     assert {entry.path for entry in provider.discover()} == {default, macos}
 
 
+def test_openclaw_node_compile_cache_reports_both_default_layouts_as_advice(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.delenv("OPENCLAW_HOME", raising=False)
+    monkeypatch.delenv("OPENCLAW_STATE_DIR", raising=False)
+    monkeypatch.delenv("NODE_COMPILE_CACHE", raising=False)
+    temp = tmp_path / "os-tmp"
+    monkeypatch.setenv("TMPDIR", str(temp))
+    legacy = tmp_path / ".openclaw/tmp/node-compile-cache"
+    current = temp / "node-compile-cache/openclaw"
+    _file(legacy / "v22-build" / "cached-module")
+    _file(current / "2026.12.5" / "build-hash" / "cached-module")
+    _file(legacy.parent / "jiti" / "other-cache")
+    _file(current.parent / "another-app" / "other-cache")
+
+    shell = FakeShell()
+    provider = next(p for p in load_providers(shell) if p.name == "openclaw-node-compile-cache")
+    assert provider.family == "agents"
+    assert provider.available()
+    entries = provider.discover()
+    assert {entry.path for entry in entries} == {legacy.resolve(), current.resolve()}
+    for entry in entries:
+        assert entry.footprint_bytes == 1000
+        assert entry.reclaimable_bytes is None
+        assert entry.risk is Risk.DANGEROUS
+        assert entry.recipe == []
+        [advice] = entry.cleanup_actions()
+        assert isinstance(advice, AdviceAction)
+    assert not shell.calls
+
+
+def test_openclaw_node_compile_cache_honors_state_and_shared_base_overrides(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = tmp_path / "home"
+    openclaw_home = tmp_path / "service-home"
+    state = tmp_path / "custom OpenClaw"
+    temp = tmp_path / "os-tmp"
+    shared_base = tmp_path / "shared Node cache"
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("OPENCLAW_HOME", str(openclaw_home))
+    monkeypatch.setenv("OPENCLAW_STATE_DIR", str(state))
+    monkeypatch.setenv("TMPDIR", str(temp))
+    monkeypatch.setenv("NODE_COMPILE_CACHE", str(shared_base))
+
+    configured = state / "tmp/node-compile-cache"
+    profile = openclaw_home / ".openclaw-dev/tmp/node-compile-cache"
+    current = shared_base / "openclaw"
+    _file(configured / "cached-module")
+    _file(profile / "cached-module")
+    _file(current / "2026.12.5" / "build-hash" / "cached-module")
+    _file(shared_base / "another-app" / "cached-module")
+    _file(shared_base / "cached-module")
+    _file(temp / "node-compile-cache/openclaw" / "default-cache")
+    _file(home / ".openclaw/tmp/node-compile-cache" / "default-cache")
+    (openclaw_home / ".openclaw-alias").symlink_to(
+        openclaw_home / ".openclaw-dev", target_is_directory=True
+    )
+    provider = tool_caches.OpenClawNodeCompileCacheProvider(FakeShell())
+
+    assert {entry.path: entry.footprint_bytes for entry in provider.discover()} == {
+        configured.resolve(): 1000,
+        current.resolve(): 1000,
+    }
+
+    monkeypatch.delenv("OPENCLAW_STATE_DIR")
+    assert {entry.path: entry.footprint_bytes for entry in provider.discover()} == {
+        profile.resolve(): 1000,
+        current.resolve(): 1000,
+    }
+
+
+def test_openclaw_node_compile_cache_scopes_shared_base_inside_state(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("OPENCLAW_STATE_DIR", str(tmp_path))
+    shared_base = tmp_path / "tmp/node-compile-cache"
+    monkeypatch.setenv("NODE_COMPILE_CACHE", str(shared_base))
+    current = shared_base / "openclaw"
+    target = shared_base / "another-app"
+    _file(current / "cached-module")
+    _file(target / "other-cache")
+    provider = tool_caches.OpenClawNodeCompileCacheProvider(FakeShell())
+
+    assert {entry.path: entry.footprint_bytes for entry in provider.discover()} == {
+        current.resolve(): 1000,
+    }
+
+    (current / "cached-module").unlink()
+    current.rmdir()
+    current.symlink_to(target, target_is_directory=True)
+    assert provider.discover() == []
+
+
 @pytest.mark.parametrize(
     ("legacy", "current"),
     [(True, False), (False, True), (True, True)],

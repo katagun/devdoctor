@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import stat
+from collections.abc import Iterable
 from pathlib import Path
 
 
@@ -16,14 +17,33 @@ def state_directories() -> list[Path]:
 
 
 def npm_plugin_stores() -> tuple[Path, ...]:
-    stores: dict[Path, None] = {}
-    for state in state_directories():
-        store = state / "npm"
+    return _distinct_directories(state / "npm" for state in state_directories())
+
+
+def node_compile_cache_directories() -> tuple[Path, ...]:
+    state_caches = [state / "tmp/node-compile-cache" for state in state_directories()]
+    configured = os.environ.get("NODE_COMPILE_CACHE")
+    if configured:
+        base = Path(configured).expanduser().absolute()
+        real_base = Path(os.path.realpath(base))
+        # A shared base can also be a legacy cache directory or lie inside one.
+        state_caches = [
+            path for path in state_caches if not real_base.is_relative_to(os.path.realpath(path))
+        ]
+    else:
+        temp = os.environ.get("TMPDIR") or os.environ.get("TMP") or os.environ.get("TEMP") or "/tmp"
+        base = Path(temp).absolute() / "node-compile-cache"
+    return _distinct_directories([*state_caches, base / "openclaw"])
+
+
+def _distinct_directories(paths: Iterable[Path]) -> tuple[Path, ...]:
+    """Return physical, non-overlapping roots, skipping symlinked roots."""
+    roots: dict[Path, None] = {}
+    for path in paths:
         try:
-            mode = store.lstat().st_mode
+            mode = path.lstat().st_mode
         except OSError:
             continue
         if stat.S_ISDIR(mode):
-            stores[Path(os.path.realpath(store))] = None
-    # Profile aliases can resolve to the same store or a store we already walk.
-    return tuple(store for store in stores if not any(parent in stores for parent in store.parents))
+            roots[Path(os.path.realpath(path))] = None
+    return tuple(root for root in roots if not any(parent in roots for parent in root.parents))

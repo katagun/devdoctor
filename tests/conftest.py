@@ -28,6 +28,9 @@ def _isolate_home_and_xdg_dirs(tmp_path: Path, monkeypatch):
     monkeypatch.delenv("CODEX_SQLITE_HOME", raising=False)
     monkeypatch.delenv("OPENCLAW_HOME", raising=False)
     monkeypatch.delenv("OPENCLAW_STATE_DIR", raising=False)
+    monkeypatch.delenv("NODE_COMPILE_CACHE", raising=False)
+    # OpenClaw can also store its worker compile cache outside HOME.
+    monkeypatch.setenv("TMPDIR", str(tmp_path))
     # The uv cache provider honours UV_CACHE_DIR (CI runners export one that
     # exists) and forces past the lock when UV says a parent uv started us; the
     # suite runs under `uv run` and must behave as it does from a plain shell.

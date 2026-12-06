@@ -35,6 +35,7 @@ esac
 const serverEnv: NodeJS.ProcessEnv = {
   ...env,
   PATH: bin,
+  TMPDIR: env.DEVDOCTOR_E2E_ROOT,
   DEVDOCTOR_DOCKER_BUNDLED_CLI: "",
 };
 
