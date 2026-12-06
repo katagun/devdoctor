@@ -45,6 +45,7 @@ always wins.
 | `codex-app-server-daemon-packages` | Managed daemon packages under `CODEX_HOME/packages/app-server-daemon` on macOS and Linux, sized for advice only | dangerous |
 | `codex-runtime-state` | Codex's `state_5.sqlite` database and its WAL and SHM sidecars, sized as one advice-only entry on macOS and Linux | dangerous |
 | `grok-build-cli-binaries` | Managed Grok Build CLI binaries under `$GROK_HOME/downloads` on macOS and Linux, sized for advice only | dangerous |
+| `grok-build-runtime` | Grok Build's unpacked `$GROK_HOME/runtime` directory on macOS and Linux, sized for advice only | dangerous |
 | `codex-runtimes-cache`, `exo-models` | Codex CLI downloaded runtimes, exo model weights | reclaimable |
 | `exo-event-log` | exo's `event_log` directory on macOS and Linux, sized as one advice-only entry | dangerous |
 | `git-worktrees` | Linked worktrees whose branches are fully integrated (anything else: advice) | reclaimable |
@@ -161,6 +162,14 @@ advice-only entry per physical binary. It skips symlinked launchers such as
 `grok`, `agent-host`, and `cursor-agent`, which can point to the same file.
 Leave installed versions for Grok Build to manage.
 [Grok Build CLI](https://docs.grok.com/build/whats-new)
+
+## Check the Grok Build runtime
+
+Run `devdoctor scan --provider grok-build-runtime --json` to measure the
+unpacked runtime under `~/.grok/runtime` or `$GROK_HOME/runtime` when
+`GROK_HOME` is set. DevDoctor reports one advice-only entry for this directory.
+The `grok-build-cli-binaries` provider reports the installed CLI binaries in
+`downloads` separately. Leave the unpacked files for Grok Build to manage.
 
 ## Check OpenCode diagnostic logs
 

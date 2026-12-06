@@ -38,6 +38,7 @@ def _payload(path: Path) -> None:
         ("codex-cli-storage", "agents", Risk.DANGEROUS),
         ("codex-runtimes-cache", "agents", Risk.RECLAIMABLE),
         ("grok-build-cli-binaries", "agents", Risk.DANGEROUS),
+        ("grok-build-runtime", "agents", Risk.DANGEROUS),
         ("exo-event-log", "local-ai", Risk.DANGEROUS),
         ("exo-models", "local-ai", Risk.RECLAIMABLE),
     ],
@@ -387,4 +388,42 @@ def test_grok_build_cli_counts_each_installed_binary_once(
         assert entry.recipe == []
         [advice] = entry.cleanup_actions()
         assert isinstance(advice, AdviceAction)
+    assert not shell.calls
+
+
+@pytest.mark.parametrize("configured", [False, True], ids=["default", "GROK_HOME"])
+def test_grok_build_runtime_is_advice_only_and_separate_from_cli(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, configured: bool
+) -> None:
+    home = tmp_path / "home"
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.delenv("GROK_HOME", raising=False)
+    grok_home = home / ".grok"
+    if configured:
+        _payload(grok_home / "runtime" / ("d" * 64) / "node")
+        grok_home = home / "custom Grok [home]"
+        monkeypatch.setenv("GROK_HOME", "~/custom Grok [home]")
+
+    runtime = grok_home / "runtime"
+    _payload(runtime / ("a" * 64) / "host-dist")
+    _payload(runtime / ("b" * 64) / "node")
+    _payload(grok_home / "sessions")
+    binary = grok_home / "downloads/agent-host-2.0.9-macos-aarch64"
+    binary.parent.mkdir()
+    binary.write_bytes(b"x" * 512)
+    (runtime / "downloads-alias").symlink_to(binary.parent, target_is_directory=True)
+
+    shell = FakeShell()
+    providers = {provider.name: provider for provider in load_providers(shell)}
+    [entry] = providers["grok-build-runtime"].discover()
+    [binary_entry] = providers["grok-build-cli-binaries"].discover()
+    assert entry.path == runtime
+    assert entry.footprint_bytes == 1024
+    assert entry.risk is Risk.DANGEROUS
+    assert entry.reclaimable_bytes is None
+    assert entry.recipe == []
+    [advice] = entry.cleanup_actions()
+    assert isinstance(advice, AdviceAction)
+    assert binary_entry.path == binary
+    assert binary_entry.footprint_bytes == 512
     assert not shell.calls
