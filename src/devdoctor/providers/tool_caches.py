@@ -579,6 +579,30 @@ def _grok_home() -> Path:
     return Path(os.path.expanduser(os.environ.get("GROK_HOME") or "~/.grok")).absolute()
 
 
+class GrokBuildBundledSkillsProvider(Provider):
+    name = "grok-build-bundled-skills"
+    family = "agents"
+    description = "Grok Build bundled skills"
+    platforms = ("darwin", "linux")
+    risk = Risk.DANGEROUS
+    details = "Sizes only bundled/skills under GROK_HOME (default ~/.grok) as advice only."
+
+    def discover(self) -> list[Entry]:
+        skills = _grok_home().resolve() / "bundled/skills"
+        if not skills.is_dir() or skills.resolve() != skills:
+            return []
+        entry = _path_entry(
+            self,
+            skills,
+            id_=str(skills),
+            label="Grok Build bundled skills",
+            risk=self.risk,
+            actions=(AdviceAction("Leave these bundled skills for Grok Build to manage."),),
+            reclaimable=False,
+        )
+        return [entry] if entry is not None else []
+
+
 class GrokBuildCliBinariesProvider(Provider):
     name = "grok-build-cli-binaries"
     family = "agents"

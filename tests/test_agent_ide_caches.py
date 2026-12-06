@@ -38,6 +38,7 @@ def _payload(path: Path) -> None:
         ("codex-app-server-daemon-packages", "agents", Risk.DANGEROUS),
         ("codex-cli-storage", "agents", Risk.DANGEROUS),
         ("codex-runtimes-cache", "agents", Risk.RECLAIMABLE),
+        ("grok-build-bundled-skills", "agents", Risk.DANGEROUS),
         ("grok-build-cli-binaries", "agents", Risk.DANGEROUS),
         ("grok-build-runtime", "agents", Risk.DANGEROUS),
         ("exo-event-log", "local-ai", Risk.DANGEROUS),
@@ -486,3 +487,59 @@ def test_grok_build_runtime_is_advice_only_and_separate_from_cli(
     assert binary_entry.path == binary
     assert binary_entry.footprint_bytes == 512
     assert not shell.calls
+
+
+@pytest.mark.parametrize("configured", [False, True], ids=["default", "GROK_HOME"])
+def test_grok_build_reports_only_bundled_skills_as_advice(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, configured: bool
+) -> None:
+    home = tmp_path / "home"
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.delenv("GROK_HOME", raising=False)
+    grok_home = home / ".grok"
+    if configured:
+        _payload(grok_home / "bundled/skills/default-only")
+        grok_home = home / "alternate Grok [home]"
+        monkeypatch.setenv("GROK_HOME", "~/alternate Grok [home]")
+
+    _payload(grok_home / "skills/user-skill")
+    _payload(grok_home / "bundled/plugins")
+    workspace = tmp_path / "workspace"
+    _payload(workspace / ".grok/skills/workspace-skill")
+    monkeypatch.chdir(workspace)
+
+    shell = FakeShell()
+    provider = next(p for p in load_providers(shell) if p.name == "grok-build-bundled-skills")
+    assert provider.platforms == ("darwin", "linux")
+    assert provider.discover() == []
+
+    skills = grok_home / "bundled/skills"
+    _payload(skills / "bundled-skill")
+    (skills / "linked-user-skills").symlink_to(grok_home / "skills", target_is_directory=True)
+    [entry] = provider.discover()
+
+    assert entry.path == skills
+    assert entry.footprint_bytes == 512
+    assert entry.risk is Risk.DANGEROUS
+    assert entry.reclaimable_bytes is None
+    assert entry.recipe == []
+    [advice] = entry.cleanup_actions()
+    assert isinstance(advice, AdviceAction)
+    assert not shell.calls
+
+
+@pytest.mark.parametrize("redirect", ["bundled", "skills"])
+def test_grok_build_bundled_skills_skips_redirected_paths(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, redirect: str
+) -> None:
+    monkeypatch.setenv("GROK_HOME", str(tmp_path / "grok"))
+    other = tmp_path / "other"
+    _payload(other / "skills")
+    link = tmp_path / "grok/bundled"
+    if redirect == "skills":
+        link /= "skills"
+        other /= "skills"
+    link.parent.mkdir(parents=True)
+    link.symlink_to(other, target_is_directory=True)
+
+    assert _provider("grok-build-bundled-skills").discover() == []

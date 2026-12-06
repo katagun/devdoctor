@@ -47,6 +47,7 @@ always wins.
 | `codex-runtime-state` | Codex's `state_5.sqlite` database and its WAL and SHM sidecars, sized as one advice-only entry on macOS and Linux | dangerous |
 | `grok-build-cli-binaries` | Managed Grok Build CLI binaries under `$GROK_HOME/downloads` on macOS and Linux, sized for advice only | dangerous |
 | `grok-build-runtime` | Grok Build's unpacked `$GROK_HOME/runtime` directory on macOS and Linux, sized for advice only | dangerous |
+| `grok-build-bundled-skills` | Grok Build's `$GROK_HOME/bundled/skills` directory on macOS and Linux, sized for advice only | dangerous |
 | `codex-runtimes-cache`, `exo-models` | Codex CLI downloaded runtimes, exo model weights | reclaimable |
 | `exo-event-log` | exo's `event_log` directory on macOS and Linux, sized as one advice-only entry | dangerous |
 | `git-worktrees` | Linked worktrees whose branches are fully integrated (anything else: advice) | reclaimable |
@@ -188,6 +189,14 @@ unpacked runtime under `~/.grok/runtime` or `$GROK_HOME/runtime` when
 `GROK_HOME` is set. DevDoctor reports one advice-only entry for this directory.
 The `grok-build-cli-binaries` provider reports the installed CLI binaries in
 `downloads` separately. Leave the unpacked files for Grok Build to manage.
+
+## Check Grok Build bundled skills
+
+Run `devdoctor scan --provider grok-build-bundled-skills --json` to measure
+`~/.grok/bundled/skills` or `$GROK_HOME/bundled/skills` when `GROK_HOME`
+is set. DevDoctor reports one advice-only entry for this directory. It skips
+symlink redirects and leaves user-installed and workspace skills outside this
+provider's scope. Leave bundled skills for Grok Build to manage.
 
 ## Check OpenCode diagnostic logs
 
