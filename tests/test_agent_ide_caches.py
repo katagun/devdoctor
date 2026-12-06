@@ -31,6 +31,7 @@ def _payload(path: Path) -> None:
         ("cursor-logs", "desktop-apps", Risk.SAFE),
         ("editor-extensions", "desktop-apps", Risk.RECLAIMABLE),
         ("codex-desktop-cache", "desktop-apps", Risk.RECLAIMABLE),
+        ("codex-browser-partition-cache", "desktop-apps", Risk.DANGEROUS),
         ("codex-desktop-artifact-sessions", "desktop-apps", Risk.DANGEROUS),
         ("codex-desktop-component-data", "desktop-apps", Risk.DANGEROUS),
         ("codex-desktop-update-staging", "desktop-apps", Risk.DANGEROUS),
@@ -180,6 +181,7 @@ def test_codex_desktop_offers_only_verified_cache_paths(tmp_path: Path, monkeypa
         codex / "Default" / "IndexedDB",
         codex_caches,
         codex_caches / "Cache",
+        codex_caches / "Default/Partitions/codex-browser-app/Cache/Cache_Data",
         codex_caches / "Default" / "Partitions" / "other" / "Code Cache",
     }:
         _payload(path)
@@ -198,6 +200,63 @@ def test_codex_desktop_offers_only_verified_cache_paths(tmp_path: Path, monkeypa
     [advice] = entry.cleanup_actions()
     assert isinstance(advice, AdviceAction)
     assert "artifact sessions" in advice.message
+
+
+def test_codex_browser_partition_cache_reports_only_verified_cache_data(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = tmp_path / "home"
+    monkeypatch.setenv("HOME", str(home))
+    caches = home / "Library/Caches/Codex"
+    partition = caches / "Default/Partitions/codex-browser-app"
+    cache_data = partition / "Cache/Cache_Data"
+    for path in (
+        partition / "Code Cache",
+        partition / "Local Storage",
+        partition / "Cache",
+        partition / "Cache/Cache_Data.old",
+        caches / "Default/Partitions/other/Cache/Cache_Data",
+        caches / "codex-browser-app/Cache/Cache_Data",
+        home
+        / "Library/Application Support/Codex/Default/Partitions/codex-browser-app/Cache/Cache_Data",
+    ):
+        _payload(path)
+
+    shell = FakeShell()
+    provider = next(p for p in load_providers(shell) if p.name == "codex-browser-partition-cache")
+    assert provider.platforms == ("darwin",)
+    assert provider.discover() == []
+
+    _payload(cache_data)
+    [entry] = provider.discover()
+    assert entry.path == cache_data
+    assert entry.footprint_bytes == 512
+    assert entry.reclaimable_bytes is None
+    assert entry.risk is Risk.DANGEROUS
+    assert entry.recipe == []
+    [advice] = entry.cleanup_actions()
+    assert isinstance(advice, AdviceAction)
+    assert not shell.calls
+
+
+@pytest.mark.parametrize("redirect", ["Cache", "Cache_Data"])
+def test_codex_browser_partition_cache_skips_redirected_paths(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, redirect: str
+) -> None:
+    home = tmp_path / "home"
+    monkeypatch.setenv("HOME", str(home))
+    partition = home / "Library/Caches/Codex/Default/Partitions/codex-browser-app"
+    other_cache = tmp_path / "another-partition/Cache"
+    _payload(other_cache / "Cache_Data")
+    redirected = partition / "Cache"
+    target = other_cache
+    if redirect == "Cache_Data":
+        redirected /= "Cache_Data"
+        target /= "Cache_Data"
+    redirected.parent.mkdir(parents=True)
+    redirected.symlink_to(target, target_is_directory=True)
+
+    assert _provider("codex-browser-partition-cache").discover() == []
 
 
 @pytest.mark.parametrize("symlinked", [False, True])

@@ -503,6 +503,7 @@ always wins.
 | `vagrant-boxes`, `steampipe-plugins`, `docling-cache` | Downloaded boxes and plugins (advice: `vagrant box prune`, `steampipe plugin uninstall`) and Docling models | reclaimable |
 | `editor-extensions` | Installed VS Code, Cursor and Windsurf extensions; advice names the editor's uninstall command | reclaimable |
 | `codex-desktop-cache` (macOS) | GPU, HTTP, and code cache directories verified to rebuild in Codex desktop. Quit Codex before cleaning them. | reclaimable |
+| `codex-browser-partition-cache` (macOS) | The Codex browser partition's verified `Cache_Data` path, sized for advice only | dangerous |
 | `codex-desktop-artifact-sessions` (macOS) | Local `artifact-sessions` directory, sized for advice only | dangerous |
 | `codex-desktop-component-data` (macOS) | Component downloads, installed Chromium components, and certificate revocation data. Advice only. | dangerous |
 | `codex-desktop-update-staging` (macOS) | Sparkle's Codex update staging directory, sized for advice only | dangerous |
@@ -569,6 +570,13 @@ devdoctor scan --provider codex-cli-storage --json
 devdoctor scan --provider codex-desktop-cache,codex-desktop-artifact-sessions --json
 devdoctor scan --provider codex-desktop-component-data --json
 ```
+
+Run `devdoctor scan --provider codex-browser-partition-cache --json` to measure
+`~/Library/Caches/Codex/Default/Partitions/codex-browser-app/Cache/Cache_Data`.
+The provider reports only this directory and skips paths redirected by
+symlinks. The entry is advice-only. A signed-out isolated launch recreated the
+directory. Offering cleanup would require confirming both the rebuild and successful
+navigation after restart in the same signed-in isolated profile.
 
 Run `devdoctor scan --provider codex-desktop-update-staging --json` to measure
 `~/Library/Caches/com.openai.codex/org.sparkle-project.Sparkle/Installation`.

@@ -431,6 +431,36 @@ class CodexCliStorageProvider(Provider):
         return entries
 
 
+class CodexBrowserPartitionCacheProvider(Provider):
+    name = "codex-browser-partition-cache"
+    family = "desktop-apps"
+    description = "Codex browser partition cache"
+    platforms = ("darwin",)
+    risk = Risk.DANGEROUS
+    details = (
+        "Sizes only ~/Library/Caches/Codex/Default/Partitions/codex-browser-app/Cache/Cache_Data "
+        "as advice only."
+    )
+
+    def discover(self) -> list[Entry]:
+        cache = (
+            Path.home().resolve()
+            / "Library/Caches/Codex/Default/Partitions/codex-browser-app/Cache/Cache_Data"
+        )
+        if not cache.is_dir() or cache.resolve() != cache:
+            return []
+        entry = _path_entry(
+            self,
+            cache,
+            id_=str(cache),
+            label="Codex browser partition cache",
+            risk=self.risk,
+            actions=(AdviceAction("Leave this browser partition cache for Codex to manage."),),
+            reclaimable=False,
+        )
+        return [entry] if entry is not None else []
+
+
 class CodexDesktopComponentDataProvider(Provider):
     name = "codex-desktop-component-data"
     family = "desktop-apps"
