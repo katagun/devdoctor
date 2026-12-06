@@ -61,6 +61,7 @@
 <tr><td><code>codex-app-server-daemon-packages</code></td><td>Managed daemon packages under <code>CODEX_HOME/packages/app-server-daemon</code> on macOS and Linux, sized for advice only</td></tr>
 <tr><td><code>codex-runtime-state</code></td><td>Codex's <code>state_5.sqlite</code> database and its WAL and SHM sidecars, sized as one advice-only entry on macOS and Linux</td></tr>
 <tr><td><code>grok-build-cli-binaries</code></td><td>Managed Grok Build CLI binaries under <code>$GROK_HOME/downloads</code> on macOS and Linux, sized for advice only</td></tr>
+<tr><td><code>grok-build-runtime</code></td><td>Grok Build's unpacked <code>$GROK_HOME/runtime</code> directory on macOS and Linux, sized for advice only</td></tr>
 <tr><td><code>exo-event-log</code></td><td>exo's <code>event_log</code> directory on macOS and Linux, sized as one advice-only entry</td></tr>
 <tr><td><code>codex-sessions</code>, <code>claude-code-sessions</code></td><td>Agent transcripts in age buckets; only buckets past the 90-day retention floor are offered, one session at a time</td></tr>
 <tr><td><code>openclaw-gateway-logs</code></td><td>Gateway service logs, dated structured logs, and numbered archives in known OpenClaw log directories. Advice only.</td></tr>
@@ -111,6 +112,10 @@ devdoctor scan --provider codex-desktop-component-data --json</code></pre>
 <h2>Check Grok Build CLI binaries</h2>
 <pre><code>devdoctor scan --provider grok-build-cli-binaries --json</code></pre>
 <p>The provider measures versioned <code>agent-host</code> binaries installed in <code>~/.grok/downloads</code> or <code>$GROK_HOME/downloads</code> when <code>GROK_HOME</code> is set. The scan reports one advice-only entry per physical binary. It skips symlinked launchers such as <code>grok</code>, <code>agent-host</code>, and <code>cursor-agent</code>, which can point to the same file. Leave installed versions for Grok Build to manage. <a href="https://docs.grok.com/build/whats-new">Grok Build CLI</a></p>
+
+<h2>Check the Grok Build runtime</h2>
+<pre><code>devdoctor scan --provider grok-build-runtime --json</code></pre>
+<p>DevDoctor measures the unpacked runtime under <code>~/.grok/runtime</code> or <code>$GROK_HOME/runtime</code> when <code>GROK_HOME</code> is set. It reports one advice-only entry for this directory. The <code>grok-build-cli-binaries</code> provider reports the installed CLI binaries in <code>downloads</code> separately. Leave the unpacked files for Grok Build to manage.</p>
 
 <h2>Check OpenCode diagnostic logs</h2>
 <pre><code>devdoctor scan --provider opencode-logs --json</code></pre>

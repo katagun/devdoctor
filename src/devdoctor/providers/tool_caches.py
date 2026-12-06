@@ -545,6 +545,10 @@ _GROK_BUILD_BINARY_NAME = re.compile(
 )
 
 
+def _grok_home() -> Path:
+    return Path(os.path.expanduser(os.environ.get("GROK_HOME") or "~/.grok")).absolute()
+
+
 class GrokBuildCliBinariesProvider(Provider):
     name = "grok-build-cli-binaries"
     family = "agents"
@@ -557,8 +561,7 @@ class GrokBuildCliBinariesProvider(Provider):
     )
 
     def discover(self) -> list[Entry]:
-        home = Path(os.path.expanduser(os.environ.get("GROK_HOME") or "~/.grok")).absolute()
-        downloads = home / "downloads"
+        downloads = _grok_home() / "downloads"
         try:
             if downloads.is_symlink():
                 return []
@@ -602,6 +605,33 @@ class GrokBuildCliBinariesProvider(Provider):
                 entries.append(entry)
         self._note_skipped(skipped)
         return entries
+
+
+class GrokBuildRuntimeProvider(Provider):
+    name = "grok-build-runtime"
+    family = "agents"
+    description = "Grok Build unpacked runtime"
+    platforms = ("darwin", "linux")
+    risk = Risk.DANGEROUS
+    details = (
+        "Sizes the unpacked runtime under GROK_HOME (default ~/.grok) as advice only. "
+        "Installed CLI binaries are measured by grok-build-cli-binaries."
+    )
+
+    def discover(self) -> list[Entry]:
+        runtime = _grok_home() / "runtime"
+        if runtime.is_symlink() or not runtime.is_dir():
+            return []
+        entry = _path_entry(
+            self,
+            runtime,
+            id_=str(runtime),
+            label="Grok Build unpacked runtime",
+            risk=self.risk,
+            actions=(AdviceAction("Leave the unpacked runtime files for Grok Build to manage."),),
+            reclaimable=False,
+        )
+        return [entry] if entry is not None else []
 
 
 _OPENCLAW_SERVICE_LOG = re.compile(r"gateway(?:-[A-Za-z0-9_-]+)?(?:\.err)?\.log")
