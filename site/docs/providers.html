@@ -65,6 +65,7 @@
 <tr><td><code>exo-event-log</code></td><td>exo's <code>event_log</code> directory on macOS and Linux, sized as one advice-only entry</td></tr>
 <tr><td><code>codex-sessions</code>, <code>claude-code-sessions</code></td><td>Agent transcripts in age buckets; only buckets past the 90-day retention floor are offered, one session at a time</td></tr>
 <tr><td><code>openclaw-gateway-logs</code></td><td>Gateway service logs, dated structured logs, and numbered archives in known OpenClaw log directories. Advice only.</td></tr>
+<tr><td><code>openclaw-node-compile-cache</code></td><td>OpenClaw's state-directory and namespaced Node compile caches on macOS and Linux, sized for advice only</td></tr>
 <tr><td><code>openclaw-npm-plugin-packages</code></td><td>OpenClaw's managed npm plugin packages and dependencies on macOS and Linux, sized for advice only</td></tr>
 <tr><td><code>openclaw-transcript-backups</code></td><td>OpenClaw's legacy transcript-repair backups, one advice-only entry per agent's sessions directory</td></tr>
 <tr><td><code>opencode-sessions</code></td><td>OpenCode's session database with read-only age counts from the legacy <code>session</code> or newer <code>session_v2</code> table</td></tr>
@@ -100,6 +101,10 @@ devdoctor scan --provider codex-desktop-component-data --json</code></pre>
 <h2>Check OpenClaw logs</h2>
 <pre><code>devdoctor scan --provider openclaw-gateway-logs --json</code></pre>
 <p>The provider checks <code>logs/</code> under <code>OPENCLAW_STATE_DIR</code> or the standard state and profile directories under <code>OPENCLAW_HOME</code> or your home. On macOS it also checks <code>~/Library/Logs/openclaw</code>. Gateway stdout and stderr can stay open for writes. See <a href="https://docs.openclaw.ai/logging">OpenClaw logging</a> for structured log rotation.</p>
+
+<h2>Check OpenClaw Node compile caches</h2>
+<pre><code>devdoctor scan --provider openclaw-node-compile-cache --json</code></pre>
+<p>For the older layout, DevDoctor checks <code>tmp/node-compile-cache</code> under <code>OPENCLAW_STATE_DIR</code> when set or under the <code>.openclaw</code> and <code>.openclaw-*</code> directories in <code>OPENCLAW_HOME</code> or your home directory. For the worker cache, it checks <code>node-compile-cache/openclaw</code> under the OS temporary directory. When <code>NODE_COMPILE_CACHE</code> is set, the worker cache scan uses only the <code>openclaw</code> subtree of that directory. Each cache is advice-only. <a href="https://docs.openclaw.ai/help/environment#temporary-compile-cache">OpenClaw compile-cache documentation</a></p>
 
 <h2>Check OpenClaw npm plugin packages</h2>
 <pre><code>devdoctor scan --provider openclaw-npm-plugin-packages --json</code></pre>

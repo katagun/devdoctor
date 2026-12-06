@@ -713,6 +713,40 @@ class OpenClawGatewayLogsProvider(Provider):
         return logs
 
 
+class OpenClawNodeCompileCacheProvider(Provider):
+    name = "openclaw-node-compile-cache"
+    family = "agents"
+    description = "OpenClaw Node compile caches"
+    platforms = ("darwin", "linux")
+    risk = Risk.DANGEROUS
+    details = (
+        "Reports advice-only footprints for the state-directory compile cache and OpenClaw's "
+        "worker cache namespace under the OS temporary directory or NODE_COMPILE_CACHE."
+    )
+
+    def discover(self) -> list[Entry]:
+        paths = _openclaw.node_compile_cache_directories()
+        advice = AdviceAction(
+            "OpenClaw uses these files to cache compiled Node modules. "
+            "Leave cache maintenance to OpenClaw."
+        )
+        entries: list[Entry] = []
+        for path, sizing in zip(paths, size_many(paths), strict=True):
+            entry = _path_entry(
+                self,
+                path,
+                id_=str(path),
+                label="OpenClaw Node compile cache",
+                risk=self.risk,
+                actions=(advice,),
+                reclaimable=False,
+                sizing=sizing,
+            )
+            if entry is not None:
+                entries.append(entry)
+        return entries
+
+
 class OpenClawNpmPluginPackagesProvider(Provider):
     name = "openclaw-npm-plugin-packages"
     family = "agents"
