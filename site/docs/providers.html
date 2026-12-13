@@ -13,9 +13,10 @@
 <h1>Provider catalogue</h1>
 <p class="lede">Providers are the scanners: each one knows where one family of disk usage lives, how big it is, and what cleanup is safe. <code>devdoctor providers</code> shows what is registered and available on <em>your</em> machine. Per-entry labels always win over the family default.</p>
 
+<p>For recursive path deletions, a Git repository or an unreadable directory in any target makes the entire entry advice only. For example, a checkout in Cargo’s Git cache also protects the registry files grouped with it.</p>
 <h2>Safe — regenerable caches</h2>
 <table><tr><th>Provider</th><th>Covers</th></tr>
-<tr><td><code>uv-cache</code>, <code>pip-cache</code>, <code>poetry-cache</code></td><td>Python package download caches (<code>uv-cache</code> asks <code>uv cache dir</code> where the cache is, and forces past the lock a parent <code>uv run</code> holds)</td></tr>
+<tr><td><code>uv-cache</code>, <code>pip-cache</code>, <code>poetry-cache</code></td><td>Python package download caches. If <code>uv cache dir</code> cannot identify the cache, its fallback location is advice only. Under <code>uv run</code>, cleanup uses <code>--force</code> to bypass the parent lock.</td></tr>
 <tr><td><code>npm-cache</code>, <code>pnpm-store</code>, <code>bun-cache</code></td><td>JS package-manager stores</td></tr>
 <tr><td><code>go-caches</code></td><td>Go build, test, fuzz, and module caches</td></tr>
 <tr><td><code>nuget-caches</code></td><td>NuGet global packages, HTTP, temp, plugin caches</td></tr>
@@ -38,7 +39,7 @@
 <tr><td><code>editor-extensions</code></td><td>Installed VS Code, Cursor and Windsurf extensions (advice)</td></tr>
 <tr><td><code>codex-desktop-cache</code> (macOS)</td><td>GPU, HTTP, and code cache directories verified to rebuild in Codex desktop. Quit Codex before cleaning them.</td></tr>
 <tr><td><code>codex-runtimes-cache</code>, <code>exo-models</code></td><td>Codex CLI downloaded runtimes, exo model weights</td></tr>
-<tr><td><code>git-worktrees</code></td><td>Linked worktrees whose branches are fully integrated</td></tr>
+<tr><td><code>git-worktrees</code></td><td>Clean, integrated worktrees without nested repositories or protected ignored data. See the <a href="safety-model.html">safety model</a>.</td></tr>
 <tr><td><code>time-machine-local-snapshots</code> (macOS)</td><td>Local snapshots; all-but-newest bundle plus per-snapshot entries</td></tr>
 <tr><td><code>node-project-dependencies</code></td><td><code>node_modules</code> under common code roots</td></tr>
 <tr><td><code>cargo-targets</code>, <code>cargo-dependency-cache</code></td><td>Cargo build dirs; registry archives and git checkouts</td></tr>
@@ -69,6 +70,7 @@
 <tr><td><code>openclaw-gateway-logs</code></td><td>Gateway service logs, dated structured logs, and numbered archives in known OpenClaw log directories. Advice only.</td></tr>
 <tr><td><code>openclaw-node-compile-cache</code></td><td>OpenClaw's state-directory and namespaced Node compile caches on macOS and Linux, sized for advice only</td></tr>
 <tr><td><code>openclaw-npm-plugin-packages</code></td><td>OpenClaw's managed npm plugin packages and dependencies on macOS and Linux, sized for advice only</td></tr>
+<tr><td><code>openclaw-sessions</code></td><td>Transcript and trajectory files by age, legacy session indexes and agent databases. Advice only.</td></tr>
 <tr><td><code>openclaw-transcript-backups</code></td><td>OpenClaw's legacy transcript-repair backups, one advice-only entry per agent's sessions directory</td></tr>
 <tr><td><code>opencode-sessions</code></td><td>OpenCode's session database with read-only age counts from the legacy <code>session</code> or newer <code>session_v2</code> table</td></tr>
 <tr><td><code>opencode-logs</code></td><td>OpenCode diagnostic logs, sized for advice only on macOS and Linux</td></tr>
@@ -112,6 +114,11 @@ devdoctor scan --provider codex-desktop-component-data --json</code></pre>
 <h2>Check OpenClaw npm plugin packages</h2>
 <pre><code>devdoctor scan --provider openclaw-npm-plugin-packages --json</code></pre>
 <p>DevDoctor measures the managed <code>npm/</code> store under <code>OPENCLAW_STATE_DIR</code> when set, or checks <code>.openclaw</code> and <code>.openclaw-*</code> under <code>OPENCLAW_HOME</code> or your home directory. One advice-only entry per store includes the legacy shared <code>npm/node_modules</code> and current per-plugin projects under <code>npm/projects</code>. Files shared by hard links within a store are counted once. Generic project dependency cleanup skips the managed stores because OpenClaw loads plugins from them. <a href="https://docs.openclaw.ai/plugins/dependency-resolution">OpenClaw plugin dependency resolution</a></p>
+
+<h2>Check OpenClaw session history</h2>
+<pre><code>devdoctor scan --provider openclaw-sessions --json</code></pre>
+<p>DevDoctor reads file metadata under <code>OPENCLAW_STATE_DIR</code> or the standard <code>.openclaw</code> and <code>.openclaw-*</code> profiles under <code>OPENCLAW_HOME</code> or your home directory. Within each agent's <code>sessions/</code> directory, the newest modification time among a transcript, its reset or deleted archives, and adjacent trajectory and pointer files determines their age group. DevDoctor never follows pointers. It measures <code>sessions.json</code> and <code>agent/openclaw-agent.sqlite</code> separately, including WAL and SHM files. Database sizes can include other agent state.</p>
+<p>No age group offers deletion. File age cannot show whether a session is active. Use <code>openclaw sessions cleanup --dry-run</code> in the matching profile to preview OpenClaw's own retention decisions. See <a href="https://docs.openclaw.ai/concepts/session">OpenClaw session storage</a> and <a href="https://docs.openclaw.ai/cli/sessions">session maintenance</a>.</p>
 
 <h2>Check OpenClaw transcript backups</h2>
 <pre><code>devdoctor scan --provider openclaw-transcript-backups --json</code></pre>

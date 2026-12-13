@@ -49,6 +49,8 @@ def advise(report: MemoryReport) -> list[MemorySuggestion]:
         c
         for c in report.consumers
         if c.kind in {"app", "process", "electron", "other"}
+        and c.pid is not None
+        and c.pid > 1
         and c.rss_bytes >= _BIG_PROCESS_THRESHOLD_BYTES
     ]
     if big_other:
@@ -204,9 +206,10 @@ def _big_process_suggestion(consumer: MemoryConsumer) -> MemorySuggestion:
         confidence="low",
         actions=[
             MemoryAction(
-                id=f"inspect:{consumer.id}",
-                kind="quit_app" if consumer.kind in {"app", "electron"} else "terminate_process",
-                label=f"Inspect {consumer.name}",
+                id=f"terminate:{consumer.id}",
+                kind="terminate_process",
+                label=f"Terminate {consumer.name} (PID {consumer.pid})",
+                process_name=consumer.name,
                 target_id=consumer.id,
                 estimated_bytes=consumer.rss_bytes,
                 risk="dangerous",

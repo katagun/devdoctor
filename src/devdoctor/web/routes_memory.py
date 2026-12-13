@@ -191,7 +191,7 @@ def memory_action(
         kind=body.kind,
         target_id=body.target_id,
         confirmed=body.confirmed,
-        expected_name=body.label,
+        expected_name=body.process_name,
     )
     if body.confirmed:
         try:
@@ -272,6 +272,7 @@ def _action_to_info(action: MemoryAction) -> MemoryActionInfo:
         kind=action.kind,
         label=action.label,
         target_id=action.target_id,
+        process_name=action.process_name,
         estimated_bytes=action.estimated_bytes,
         risk=action.risk,
     )

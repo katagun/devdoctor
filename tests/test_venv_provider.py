@@ -176,6 +176,7 @@ def test_discover_selected_is_discover_narrowed_to_the_selection(tmp_path, monke
     for ids in (
         frozenset(),
         frozenset({first}),
+        frozenset({first, "/nope"}),
         frozenset(e.id for e in everything),
         frozenset({"/nope"}),
     ):

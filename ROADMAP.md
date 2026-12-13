@@ -7,6 +7,15 @@ The backlog lives in [GitHub Issues](https://github.com/katagun/devdoctor/issues
 
 ## Recently shipped
 
+- **Duplicate files** — a separate, read-only search compares large files
+  in personal folders and project trees. Review matches in the CLI or on Disk.
+  ([#90](https://github.com/katagun/devdoctor/issues/90))
+- **Storage growth** — the Snapshots page ranks increases and flags caches
+  that repeatedly shrink and refill.
+
+- **OpenClaw history** — transcript and trajectory sizes by age, with
+  indexes and agent databases reported separately. All entries are advice only.
+
 - **Codex desktop storage on macOS** — sizes local artifact sessions as advice
   only and offers cleanup for six caches verified to rebuild on restart.
   ([#186](https://github.com/katagun/devdoctor/pull/186))
@@ -89,10 +98,8 @@ The backlog lives in [GitHub Issues](https://github.com/katagun/devdoctor/issues
   beyond its session database, and the other paths in the original proposal.
   Use current measurements to prioritize the remaining paths.
   ([#83](https://github.com/katagun/devdoctor/issues/83))
-- **OpenClaw session retention** — measure session histories by age and
-  determine how to preserve active sessions before offering any removal.
-- **Duplicate files** — advice only, with roughly 700 MB of duplicates on the
-  reference machine. ([#90](https://github.com/katagun/devdoctor/issues/90))
+- **OpenClaw session retention** — verify which sessions OpenClaw protects
+  during maintenance before considering any cleanup integration.
 
 ## Release work
 

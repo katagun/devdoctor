@@ -5,7 +5,7 @@ import re
 import shlex
 from pathlib import Path
 
-from devdoctor.providers.base import Provider, _stat_kwargs
+from devdoctor.providers.base import Provider, _stat_kwargs, guard_deletions
 from devdoctor.sizer import size_path_detailed
 from devdoctor.types import DeletePathAction, DiskUsage, Entry, Risk
 
@@ -43,22 +43,21 @@ class HuggingFaceProvider(Provider):
             self._note_skipped(list(sizing.skipped_paths))
             label = f"{kind}:{repo_id}"
             mtime = sizing.newest_mtime
-            entries.append(
-                Entry(
-                    provider=self.name,
-                    id=label,
-                    path=repo,
-                    label=label,
-                    size_bytes=size,
-                    mtime=mtime,
-                    risk=self.risk,
-                    recipe=[f"rm -rf {shlex.quote(str(repo))}"],
-                    usage=DiskUsage(size, size),
-                    actions=(DeletePathAction(repo),),
-                    hardlinks=sizing.hardlinks,
-                    **_stat_kwargs(repo),
-                )
+            entry = Entry(
+                provider=self.name,
+                id=label,
+                path=repo,
+                label=label,
+                size_bytes=size,
+                mtime=mtime,
+                risk=self.risk,
+                recipe=[f"rm -rf {shlex.quote(str(repo))}"],
+                usage=DiskUsage(size, size),
+                actions=(DeletePathAction(repo),),
+                hardlinks=sizing.hardlinks,
+                **_stat_kwargs(repo),
             )
+            entries.append(guard_deletions(entry, sizing))
         return entries
 
 

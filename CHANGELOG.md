@@ -9,6 +9,65 @@ See [RELEASING.md](RELEASING.md) for the release process.
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-13
+
+### Added
+
+- Find large duplicate files on demand with `devdoctor duplicates` or
+  **Disk → Duplicate files**. Review matching paths and repeated bytes
+  without choosing a copy to delete. (#90)
+- The Snapshots page highlights caches that repeatedly shrink and refill, even when
+  their final footprint is unchanged. Open a cache to inspect it on Disk.
+- `openclaw-sessions` reports transcript and trajectory files by age, with
+  separate sizes for session indexes and agent databases. All entries are
+  advice only. DevDoctor reads file metadata and leaves retention to OpenClaw.
+- The Snapshots page shows which providers grew most over the last three to
+  seven snapshots on the same machine. Open a provider to check its current files.
+
+## [0.7.1] - 2026-12-12
+
+### Fixed
+
+- A scan that finishes after cleanup can no longer save outdated results to
+  automatic snapshots or delay the next snapshot. A new scan after cleanup
+  starts fresh even while the previous scan is finishing. (#158)
+- Recursive path cleanup checks for Git repositories during the scan and
+  again after confirmation. A blocked target protects the whole entry.
+- Workload plans count each memory target once, exclude browser inspection
+  from savings and account for any shortfall in the operating system reserve.
+- Memory labels process termination explicitly and refuses old Inspect requests.
+- Unverified uv cache locations are advice only, including when uv is missing.
+- Git worktree cleanup checks for ignored local data at scan time and again
+  before removal. Recognized dependency and cache directories remain eligible.
+- Scans account for hard links in linear time by retaining the allocation for
+  each inode during reconciliation.
+
+## [0.7.0] - 2026-12-12
+
+### Added
+
+Seven advice-only disk coverage providers report managed storage without
+offering cleanup.
+
+- **Codex** reports app-server daemon packages without following the current symlink
+  ([#221](https://github.com/katagun/devdoctor/pull/221)) and sizes the macOS
+  browser partition's verified `Cache_Data` path
+  ([#226](https://github.com/katagun/devdoctor/pull/226)).
+- **OpenClaw** reports both the legacy and current managed npm plugin stores
+  ([#222](https://github.com/katagun/devdoctor/pull/222)) and both the
+  state-directory and worker Node compile caches
+  ([#225](https://github.com/katagun/devdoctor/pull/225)).
+- **Grok Build** reports versioned CLI binaries once across launcher aliases
+  ([#223](https://github.com/katagun/devdoctor/pull/223)), the separate
+  unpacked runtime ([#224](https://github.com/katagun/devdoctor/pull/224)),
+  and bundled skills ([#227](https://github.com/katagun/devdoctor/pull/227)).
+
+### Fixed
+
+- Generic project dependency cleanup skips OpenClaw's managed npm plugin
+  stores, including when an OpenClaw state override is inside a project scan
+  root. ([#222](https://github.com/katagun/devdoctor/pull/222))
+
 ## [0.6.0] - 2026-12-05
 
 ### Added
@@ -135,8 +194,8 @@ See [RELEASING.md](RELEASING.md) for the release process.
 - **Starting a web cleanup re-checks only what you selected.** Before a job
   starts, the server confirms each selected entry against the disk. It used to
   re-run the entry's whole provider, so one `node_modules` folder re-sized all
-  267 on the reference machine (about 58 s). Providers still find their
-  candidates on disk as before, but measure only the selected ones.
+  267 on the reference machine (about 58 s). Providers with selective discovery
+  measure only the chosen candidates. Other providers filter their full results.
 - **A wedged Docker daemon no longer hangs the scan.** `docker system df` blocks
   for as long as the daemon does; each Docker query is now bounded at 60 s and
   reports a diagnostic instead. (#92)
@@ -590,7 +649,10 @@ See [RELEASING.md](RELEASING.md) for the release process.
 - **Supply-chain hardening** — third-party GitHub Actions are pinned to commit
   SHAs, and CodeQL plus Dependabot keep code and dependencies under watch.
 
-[Unreleased]: https://github.com/katagun/devdoctor/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/katagun/devdoctor/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/katagun/devdoctor/releases/tag/v0.8.0
+[0.7.1]: https://github.com/katagun/devdoctor/releases/tag/v0.7.1
+[0.7.0]: https://github.com/katagun/devdoctor/releases/tag/v0.7.0
 [0.6.0]: https://github.com/katagun/devdoctor/releases/tag/v0.6.0
 [0.5.0]: https://github.com/katagun/devdoctor/releases/tag/v0.5.0
 [0.4.0]: https://github.com/katagun/devdoctor/releases/tag/v0.4.0

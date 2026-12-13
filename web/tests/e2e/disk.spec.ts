@@ -189,6 +189,10 @@ test("a finished cleanup drops its row without another scan", async ({ page }) =
     await page.getByRole("button", { name: "Close cleanup wizard" }).click();
 
     await expect(row).toHaveCount(0);
+    // Let the close render and any query invalidation reach the network.
+    await page.evaluate(() => new Promise<void>((resolve) =>
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+    ));
     expect(fs.existsSync(nodeModulesPath())).toBe(false);
     expect(scans).toEqual([]);
   } finally {

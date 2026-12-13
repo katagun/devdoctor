@@ -17,6 +17,7 @@ class WorktreeState(StrEnum):
 
     INTEGRATED = "integrated"
     DIRTY = "integrated, uncommitted changes"
+    IGNORED_DATA = "contains ignored files"
     NESTED_REPOSITORY = "contains nested repository"
     NOT_INTEGRATED = "not integrated"
     BROKEN_POINTER = "broken pointer"
@@ -70,6 +71,7 @@ class WorktreeFacts:
     integration: Integration | None = None
     status: StatusCounts | None = None
     nesting: NestedCheck | None = None
+    ignored_data: bool | None = None
 
 
 # One return per state keeps the code in the spec's first-match order.
@@ -95,6 +97,10 @@ def classify(facts: WorktreeFacts) -> WorktreeState | None:  # noqa: PLR0911
         return None
     if not facts.nesting.found_nothing:
         return WorktreeState.NESTED_REPOSITORY
+    if facts.ignored_data is None:
+        return None
+    if facts.ignored_data:
+        return WorktreeState.IGNORED_DATA
     return WorktreeState.INTEGRATED
 
 
@@ -164,6 +170,12 @@ def advice_message(
         message = (
             f"Integrated into {default_branch}, but has {status.modified} modified and "
             f"{status.untracked} untracked files. Commit, stash or discard them first."
+        )
+    elif state is WorktreeState.IGNORED_DATA:
+        message = (
+            "Removing this worktree would delete ignored files that Git cannot restore. "
+            "Review them with git status --ignored in this worktree and move any data "
+            "you need before rescanning."
         )
     elif state is WorktreeState.NESTED_REPOSITORY:
         message = _nested_message(nesting)

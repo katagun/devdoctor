@@ -348,7 +348,13 @@ def test_run_delivers_every_event_to_the_observer_in_order() -> None:
     seen, results = _events_of(_report(a), CleanupOpts(execute=True), shell=shell)
 
     kinds = [type(e).__name__ for e in seen]
-    assert kinds == ["PromptRequired", "ConfirmRequired", "ExecuteStep", "EntryResolved"]
+    assert kinds == [
+        "PromptRequired",
+        "ConfirmRequired",
+        "VerifyRequired",
+        "ExecuteStep",
+        "EntryResolved",
+    ]
     assert [r.status for r in results] == ["ok"]
 
 
@@ -510,6 +516,7 @@ def test_a_raising_observer_never_changes_the_run(monkeypatch) -> None:
     assert {m.split()[-1] for m in messages} == {
         "PromptRequired",
         "ConfirmRequired",
+        "VerifyRequired",
         "ExecuteStep",
         "EntryResolved",
     }
@@ -1065,3 +1072,39 @@ def test_a_path_already_gone_is_not_reported_as_reclaimed(tmp_path):
     assert shell.calls == []
     assert result.status == "skipped" and result.freed_bytes == 0
     assert "already gone" in (result.message or "")
+
+
+def test_repository_created_during_confirmation_blocks_safe_cleanup(tmp_path):
+    shell = FakeShell()
+    entry = _e("a", "safe", 100, actions=(DeletePathAction(tmp_path),))
+
+    def confirm(_message):
+        (tmp_path / "new" / ".git").mkdir(parents=True)
+        return True
+
+    _, [result] = _events_of(
+        _report(entry), CleanupOpts(execute=True, yes_safe=True), shell=shell, confirm=confirm
+    )
+    assert result.status == "skipped"
+    assert "Git repository" in result.message
+    assert result.freed_bytes == 0
+    assert not shell.calls
+
+
+def test_unreadable_subtree_blocks_recursive_cleanup(tmp_path, monkeypatch):
+    import os
+
+    original = os.scandir
+    blocked = tmp_path / "private"
+    blocked.mkdir()
+
+    def scandir(path):
+        if str(path) == str(blocked):
+            raise PermissionError(13, "permission denied", str(blocked))
+        return original(path)
+
+    monkeypatch.setattr(os, "scandir", scandir)
+    entry = _e("a", "safe", 100, actions=(DeletePathAction(tmp_path),))
+    _, [result] = _events_of(_report(entry), CleanupOpts(execute=True))
+    assert result.status == "skipped"
+    assert "cannot read" in result.message
