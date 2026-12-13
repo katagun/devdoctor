@@ -5,16 +5,20 @@ from __future__ import annotations
 import os
 import sqlite3
 import time
+from contextlib import closing
 from pathlib import Path
 
 import click.testing
+import pytest
 from click.testing import CliRunner
 
 from devdoctor.cli import build_cli
 from devdoctor.providers.agent_sessions import (
     BUCKETS,
     ClaudeCodeSessionsProvider,
+    CodexRuntimeStateProvider,
     CodexSessionsProvider,
+    OpenClawSessionsProvider,
     OpenCodeSessionsProvider,
     SessionRecord,
     bucket_entries,
@@ -144,6 +148,100 @@ def test_codex_without_a_store_is_silent(tmp_path: Path, monkeypatch) -> None:
     assert CodexSessionsProvider(FakeShell()).discover() == []
 
 
+@pytest.mark.parametrize(
+    ("use_custom_home", "sqlite_env", "config", "expected"),
+    [
+        (False, None, None, ".codex"),
+        (True, None, None, "codex-home"),
+        (True, "sqlite-env", None, "sqlite-env"),
+        (True, "  ~/sqlite-env  ", None, "sqlite-env"),
+        (True, "sqlite-env", 'sqlite_home = "sqlite-config"', "codex-home/sqlite-config"),
+        (False, "sqlite-env", 'sqlite_home = "~/sqlite-config"', "sqlite-config"),
+        (True, "  ", None, "codex-home"),
+    ],
+)
+def test_codex_runtime_state_path_precedence(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    use_custom_home: bool,
+    sqlite_env: str | None,
+    config: str | None,
+    expected: str,
+) -> None:
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.chdir(home)
+    codex_home = home / ("codex-home" if use_custom_home else ".codex")
+    if use_custom_home:
+        monkeypatch.setenv("CODEX_HOME", str(codex_home))
+    if sqlite_env is not None:
+        monkeypatch.setenv("CODEX_SQLITE_HOME", sqlite_env)
+    if config is not None:
+        codex_home.mkdir()
+        (codex_home / "config.toml").write_text(config)
+
+    db = _aged(home / expected / "state_5.sqlite", 3)
+    for other in {home / ".codex", codex_home, home / "sqlite-env"} - {db.parent}:
+        _aged(other / db.name, 4)
+    wal = _aged(db.with_name(f"{db.name}-wal"), 1)
+    shm = _aged(db.with_name(f"{db.name}-shm"), 2)
+    _aged(db.parent / "state_4.sqlite", 2)
+    _aged(db.parent / "state_5.sqlite-journal", 2)
+    monkeypatch.setattr(sqlite3, "connect", lambda *_a, **_kw: pytest.fail("opened the database"))
+
+    provider = CodexRuntimeStateProvider(FakeShell())
+    [entry] = provider.discover()
+
+    assert not provider.diagnostics
+    assert entry.path == db
+    assert entry.coverage_paths == (db, wal, shm)
+    assert entry.footprint_bytes == 3 * 4096
+    assert entry.mtime == wal.stat().st_mtime
+    assert entry.risk is Risk.DANGEROUS
+    assert entry.reclaimable_bytes is None
+    assert entry.recipe == []
+    [advice] = entry.cleanup_actions()
+    assert isinstance(advice, AdviceAction)
+    assert "Leave these files for Codex to manage." in advice.message
+
+
+def test_codex_runtime_state_uses_env_when_config_cannot_be_parsed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = tmp_path / "home"
+    db = _aged(tmp_path / "sqlite" / "state_5.sqlite", 1)
+    monkeypatch.setenv("CODEX_SQLITE_HOME", str(db.parent))
+    codex_home = home / ".codex"
+    codex_home.mkdir(parents=True)
+    config = codex_home / "config.toml"
+    config.write_text("sqlite_home = [")
+    provider = CodexRuntimeStateProvider(FakeShell())
+
+    [entry] = provider.discover()
+
+    assert entry.path == db
+    assert len(provider.diagnostics) == 1
+    assert "could not read" in provider.diagnostics[0]
+
+
+def test_codex_runtime_state_ignores_orphan_sidecars_and_symlinked_files(tmp_path: Path) -> None:
+    db = tmp_path / "home" / ".codex" / "state_5.sqlite"
+    wal = _aged(db.with_name(f"{db.name}-wal"), 1)
+    shm = db.with_name(f"{db.name}-shm")
+    unrelated = _aged(tmp_path / "unrelated", 1)
+    shm.symlink_to(unrelated)
+    provider = CodexRuntimeStateProvider(FakeShell())
+    assert provider.discover() == []
+
+    db.symlink_to(unrelated)
+    assert provider.discover() == []
+    db.unlink()
+    _aged(db, 2)
+    [entry] = provider.discover()
+    assert entry.coverage_paths == (db, wal)
+    assert entry.footprint_bytes == 2 * 4096
+
+
 # --- Claude Code --------------------------------------------------------------
 
 
@@ -183,28 +281,30 @@ def test_claude_code_session_is_transcript_plus_sibling_directory(
 # --- OpenCode -----------------------------------------------------------------
 
 
-def _opencode_db(home: Path, updated_days: list[float]) -> Path:
+def _opencode_db(home: Path, table: str, updated_days: list[float]) -> Path:
     db = home / ".local" / "share" / "opencode" / "opencode.db"
-    db.parent.mkdir(parents=True)
-    with sqlite3.connect(db) as conn:
-        conn.execute("CREATE TABLE session (id TEXT PRIMARY KEY, time_updated INTEGER NOT NULL)")
+    db.parent.mkdir(parents=True, exist_ok=True)
+    with closing(sqlite3.connect(db)) as conn, conn:
+        conn.execute(f"CREATE TABLE {table} (id TEXT PRIMARY KEY, time_updated INTEGER NOT NULL)")
         now_ms = int(time.time() * 1000)
         conn.executemany(
-            "INSERT INTO session VALUES (?, ?)",
+            f"INSERT INTO {table} VALUES (?, ?)",
             [(f"s{i}", now_ms - int(d * DAY * 1000)) for i, d in enumerate(updated_days)],
         )
     return db
 
 
+@pytest.mark.parametrize("table", ["session", "session_v2"])
 def test_opencode_counts_sessions_read_only_and_never_offers_the_database(
-    tmp_path: Path, monkeypatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, table: str
 ) -> None:
     monkeypatch.delenv("DEVDOCTOR_SESSION_RETENTION_DAYS", raising=False)
     monkeypatch.delenv("XDG_DATA_HOME", raising=False)
     home = tmp_path / "home"
     monkeypatch.setenv("HOME", str(home))
-    db = _opencode_db(home, [2, 95, 400])
+    db = _opencode_db(home, table, [2, 95, 400])
     before = db.read_bytes()
+    files_before = set(db.parent.iterdir())
 
     provider = OpenCodeSessionsProvider(FakeShell())
     (entry,) = provider.discover()
@@ -217,6 +317,52 @@ def test_opencode_counts_sessions_read_only_and_never_offers_the_database(
     assert "VACUUM" in message
     assert provider.diagnostics == []
     assert db.read_bytes() == before
+    assert set(db.parent.iterdir()) == files_before
+
+
+def test_opencode_prefers_session_v2_when_both_tables_exist(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("DEVDOCTOR_SESSION_RETENTION_DAYS", raising=False)
+    monkeypatch.delenv("XDG_DATA_HOME", raising=False)
+    home = tmp_path / "home ?#"
+    monkeypatch.setenv("HOME", str(home))
+    _opencode_db(home, "session", [120, 140, 150])
+    db = _opencode_db(home, "session_v2", [2, 3])
+    provider = OpenCodeSessionsProvider(FakeShell())
+
+    [entry] = provider.discover()
+
+    assert entry.path == db
+    [advice] = entry.cleanup_actions()
+    assert isinstance(advice, AdviceAction)
+    assert advice.message.startswith("2 sessions, 0 untouched for 90 days or more.")
+    assert provider.diagnostics == []
+
+
+def test_opencode_counts_committed_wal_rows_without_changing_database(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("DEVDOCTOR_SESSION_RETENTION_DAYS", raising=False)
+    monkeypatch.delenv("XDG_DATA_HOME", raising=False)
+    db = _opencode_db(tmp_path / "home", "session_v2", [2])
+    wal = db.with_name(f"{db.name}-wal")
+    provider = OpenCodeSessionsProvider(FakeShell())
+    with closing(sqlite3.connect(db)) as writer:
+        assert writer.execute("PRAGMA journal_mode = WAL").fetchone() == ("wal",)
+        with writer:
+            writer.execute(
+                "INSERT INTO session_v2 VALUES (?, ?)",
+                ("older", int((time.time() - 120 * DAY) * 1000)),
+            )
+        before = db.read_bytes(), wal.read_bytes()
+        [entry] = provider.discover()
+        assert (db.read_bytes(), wal.read_bytes()) == before
+
+    [advice] = entry.cleanup_actions()
+    assert isinstance(advice, AdviceAction)
+    assert advice.message.startswith("2 sessions, 1 untouched for 90 days or more.")
+    assert provider.diagnostics == []
 
 
 def test_opencode_unreadable_database_is_still_sized(tmp_path: Path, monkeypatch) -> None:
@@ -243,6 +389,7 @@ def test_registry_has_the_agent_sessions_family() -> None:
     assert {
         families["codex-sessions"],
         families["claude-code-sessions"],
+        families["openclaw-sessions"],
         families["opencode-sessions"],
     } == {"agent-sessions"}
 
@@ -298,3 +445,97 @@ def test_allow_dangerous_still_executes_nothing_for_a_young_bucket(
     assert result.exit_code == 0, result.output
     assert shell.calls == []
     assert "skipped" in result.output
+
+
+def test_openclaw_history_uses_newest_related_file_and_never_offers_cleanup(tmp_path, monkeypatch):
+    monkeypatch.setenv("DEVDOCTOR_SESSION_RETENTION_DAYS", "30")
+    root = tmp_path / "home/.openclaw/agents/main/sessions"
+    now = time.time()
+    transcript = _aged(root / "a-topic-work%2Ffoo.jsonl", 200, now=now)
+    trajectory = _aged(root / "a-topic-work%2Ffoo.trajectory.jsonl", 1, now=now)
+    pointer = _aged(root / "a-topic-work%2Ffoo.trajectory-path.json", 100, now=now)
+    old = _aged(root / "b.jsonl.reset.2026-01-10T10-10-10.000Z", 400, now=now)
+    alias = root / "c.trajectory.jsonl"
+    alias.hardlink_to(old)
+    archive = _aged(root / "d.jsonl.deleted.2026-02-10T10-10-10Z", 90, now=now)
+    for name in (
+        "b.jsonl.bak-21-1796130008285",
+        "a.jsonl.lock",
+        "b.jsonl.reset.invalid",
+        "config.json",
+        "d.jsonl.bak",
+        "sub/e.jsonl",
+    ):
+        _aged(root / name, 365, now=now)
+    (root / "linked.jsonl").symlink_to(transcript)
+    shell = FakeShell()
+    entries = OpenClawSessionsProvider(shell).discover()
+    assert [e.id for e in entries] == [f"{root}:{b}" for b in ("0-30d", "90-180d", "365d+")]
+    fresh, deleted, oldest = entries
+    assert set(fresh.coverage_paths) == {transcript, trajectory, pointer}
+    assert fresh.mtime == trajectory.stat().st_mtime
+    assert fresh.footprint_bytes == 3 * 4096
+    assert deleted.coverage_paths == (archive,)
+    assert set(oldest.coverage_paths) == {old, alias}
+    assert oldest.footprint_bytes == 4096
+    assert len(oldest.hardlinks) == 2
+    for entry in entries:
+        assert entry.risk is Risk.DANGEROUS
+        assert entry.reclaimable_bytes is None
+        assert entry.recipe == []
+        [action] = entry.cleanup_actions()
+        assert isinstance(action, AdviceAction)
+        assert "--dry-run" in action.message
+    assert not shell.calls
+
+
+def test_openclaw_profile_database_and_sidecars_are_metadata_only(tmp_path, monkeypatch):
+    state_home = tmp_path / "service"
+    monkeypatch.setenv("OPENCLAW_HOME", str(state_home))
+    profile = state_home / ".openclaw-dev"
+    agent = profile / "agents/main"
+    db = _aged(agent / "agent/openclaw-agent.sqlite", 100)
+    wal = _aged(db.with_name(db.name + "-wal"), 1)
+    db.with_name(db.name + "-shm").symlink_to(wal)
+    index = _aged(agent / "sessions/sessions.json", 3)
+    _aged(agent / "agent/other.sqlite", 4)
+    (state_home / ".openclaw-linked").symlink_to(profile, target_is_directory=True)
+    (profile / "agents/linked").symlink_to(agent, target_is_directory=True)
+    (profile / "agents/other").mkdir()
+    for name in ("agent", "sessions"):
+        (profile / "agents/other" / name).symlink_to(agent / name, target_is_directory=True)
+    override = tmp_path / "custom"
+    custom = _aged(override / "agents/project/sessions/plain.jsonl", 40)
+
+    def no_read(*_args, **_kwargs):
+        raise AssertionError("session content should never be read")
+
+    monkeypatch.setattr(sqlite3, "connect", no_read)
+    monkeypatch.setattr(Path, "open", no_read)
+    provider = OpenClawSessionsProvider(FakeShell())
+    entries = provider.discover()
+    assert len(entries) == 2
+    by_path = {entry.path: entry for entry in entries}
+    assert by_path[index].coverage_paths == (index,)
+    assert by_path[db].coverage_paths == (db, wal)
+    assert by_path[db].footprint_bytes == 8192
+    assert by_path[db].mtime == wal.stat().st_mtime
+    monkeypatch.setenv("OPENCLAW_STATE_DIR", str(override))
+    [entry] = provider.discover()
+    assert entry.coverage_paths == (custom,)
+
+
+def test_openclaw_execute_cannot_delete_even_year_old_history(tmp_path, monkeypatch):
+    root = tmp_path / "home/.openclaw/agents/main/sessions"
+    transcript = _aged(root / "foo.jsonl", 500, now=time.time())
+    monkeypatch.setattr(click.testing._NamedTextIOWrapper, "isatty", lambda self: True)
+    shell = FakeShell()
+    result = CliRunner().invoke(
+        build_cli(shell),
+        ["clean", "--execute", "--yes", "--allow-dangerous", "--provider", "openclaw-sessions"],
+        input="y\n",
+    )
+    assert result.exit_code == 0, result.output
+    assert "skipped" in result.output
+    assert not shell.calls
+    assert transcript.exists()

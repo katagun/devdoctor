@@ -20,7 +20,7 @@ def test_terminate_kills_when_current_process_matches() -> None:
     )
     result = execute_memory_action(
         sh,
-        action_id="term",
+        action_id="terminate:pid:4242",
         kind="terminate_process",
         target_id="pid:4242",
         confirmed=True,
@@ -34,7 +34,7 @@ def test_terminate_refuses_when_pid_recycled_to_other_process() -> None:
     sh = _shell(**{"ps -p 4242 -o comm=": ShellResult(0, "bash\n", "")})
     result = execute_memory_action(
         sh,
-        action_id="term",
+        action_id="terminate:pid:4242",
         kind="terminate_process",
         target_id="pid:4242",
         confirmed=True,
@@ -50,7 +50,7 @@ def test_terminate_refuses_when_process_gone() -> None:
     sh = _shell(**{"ps -p 4242 -o comm=": ShellResult(1, "", "")})
     result = execute_memory_action(
         sh,
-        action_id="term",
+        action_id="terminate:pid:4242",
         kind="terminate_process",
         target_id="pid:4242",
         confirmed=True,
@@ -67,7 +67,7 @@ def test_terminate_without_a_name_to_check_is_refused() -> None:
     sh = _shell(**{"kill -TERM 4242": ShellResult(0, "", "")})
     result = execute_memory_action(
         sh,
-        action_id="term",
+        action_id="terminate:pid:4242",
         kind="terminate_process",
         target_id="pid:4242",
         confirmed=True,
@@ -82,7 +82,7 @@ def test_terminate_refuses_when_only_generic_token_matches() -> None:
     sh = _shell(**{"ps -p 4242 -o comm=": ShellResult(0, "Slack Helper\n", "")})
     result = execute_memory_action(
         sh,
-        action_id="term",
+        action_id="terminate:pid:4242",
         kind="terminate_process",
         target_id="pid:4242",
         confirmed=True,
@@ -103,7 +103,7 @@ def test_terminate_matches_on_specific_shared_token() -> None:
     )
     result = execute_memory_action(
         sh,
-        action_id="term",
+        action_id="terminate:pid:4242",
         kind="terminate_process",
         target_id="pid:4242",
         confirmed=True,
@@ -116,7 +116,7 @@ def test_terminate_matches_on_specific_shared_token() -> None:
 def test_terminate_refuses_system_pid() -> None:
     result = execute_memory_action(
         FakeShell(),
-        action_id="term",
+        action_id="terminate:pid:1",
         kind="terminate_process",
         target_id="pid:1",
         confirmed=True,
@@ -129,7 +129,7 @@ def test_terminate_refuses_system_pid() -> None:
 def test_unconfirmed_action_is_rejected() -> None:
     result = execute_memory_action(
         FakeShell(),
-        action_id="term",
+        action_id="terminate:pid:4242",
         kind="terminate_process",
         target_id="pid:4242",
         confirmed=False,

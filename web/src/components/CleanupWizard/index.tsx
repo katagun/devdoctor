@@ -14,17 +14,19 @@ export function CleanupWizard({
   entries,
   onClose,
   onSuccess,
+  recommendation,
 }: {
   entries: CacheTableRow[];
   onClose: () => void;
   onSuccess?: (results: CleanupResult[]) => void;
+  recommendation?: { token: string; partial: boolean };
 }) {
-  const wizard = useCleanupWizard({ entries, onSuccess });
+  const wizard = useCleanupWizard({ entries, onSuccess, reviewToken: recommendation?.token });
   const step = wizard.state.step;
 
   return (
     <CleanupWizardContext.Provider value={{ ...wizard, close: onClose }}>
-      <div className="fixed inset-0 bg-bg/95 flex items-stretch z-50 backdrop-blur-sm">
+      <div role="dialog" aria-modal="true" aria-label="Cleanup review" className="fixed inset-0 bg-bg/95 flex items-stretch z-50 backdrop-blur-sm">
         <div className="flex-1 bg-bg-elev-1 border-l border-border flex flex-col">
           <header className="px-4 py-3 bg-gradient-to-b from-bg-header-from to-bg-header-to border-b border-border flex items-center justify-between">
             <div className="font-mono font-semibold flex items-center gap-2">
@@ -56,7 +58,7 @@ export function CleanupWizard({
             </button>
           </header>
           <div className="flex-1 overflow-auto">
-            {step === "review" && <ReviewStep />}
+            {step === "review" && <ReviewStep recommendation={recommendation} />}
             {step === "execute" && <ExecuteStep />}
             {step === "summary" && <SummaryStep />}
           </div>

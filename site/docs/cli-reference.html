@@ -40,6 +40,12 @@ devdoctor scan --coverage            # also list what no provider accounts for</
 <tr><td><code>coverage</code></td><td><code>used_bytes</code>, <code>classified_bytes</code>, <code>ratio</code>; with <code>--coverage</code> also <code>unclassified</code> (<code>path</code>, <code>bytes</code>, <code>files_only</code>) and <code>skipped</code>. <code>null</code> on a filtered scan</td></tr></table>
 <p>Each entry carries <code>provider</code>, <code>id</code>, <code>path</code> (may be <code>null</code>), <code>label</code>, <code>size_bytes</code>, footprint/reclaimable/shared bytes, <code>apparent_bytes</code> (the files' summed lengths where measured, else <code>null</code>; far above the footprint for a sparse VM disk image, and never reclaimable), <code>risk</code>, <code>recipe</code> lines, <code>actions</code>, file metadata (<code>uid</code>, <code>gid</code>, <code>mode</code>, <code>owner</code>, <code>group</code>, <code>perms</code>) and <code>mtime</code>.</p>
 
+<h2><code>duplicates</code> — review identical files</h2>
+<pre><code>devdoctor duplicates
+devdoctor duplicates --min-size 100M --json</code></pre>
+<p>The default minimum is 50 MB (50,000,000 bytes). Search Desktop, Documents, Downloads, Movies, Music, Pictures, Videos and common project folders such as <code>~/projects</code>, <code>~/code</code> and <code>~/github</code>. Hidden paths, symlinks, app and media libraries, common caches, build output and <code>node_modules</code> are skipped. Only equal-size candidates are read locally for full SHA-256 comparison. Hard-linked names count once. Changed, unallocated or unreadable files are skipped.</p>
+<p>Each JSON group includes <code>paths</code>, <code>size_bytes</code> per copy and <code>repeated_bytes</code> for copies beyond one. Shared storage can reduce actual savings. The report includes total repeated bytes, minimum size, files hashed, skipped count and <code>dangerous</code> risk. Results are for manual review only and stay out of snapshots, scan totals and cleanup plans.</p>
+
 <h2><code>clean</code> — preview by default, act with <code>--execute</code></h2>
 <pre><code>devdoctor clean                      # preview: table, no prompts, no shell calls
 devdoctor clean --execute            # plan prints, per-entry prompts, one confirmation, then runs
@@ -72,8 +78,20 @@ devdoctor diff --to live             # last snapshot vs. current state</code></p
 <pre><code>devdoctor history                    # past runs, newest first
 devdoctor history 1                  # the newest run, entry by entry</code></pre>
 
+<h2><code>task-disk</code> — measure disk change during a task</h2>
+<pre><code>BASELINE=$(devdoctor task-disk baseline --worktree ../my-task-worktree)
+devdoctor task-disk compare --from "$BASELINE"
+devdoctor task-disk compare --from "$BASELINE" --json
+devdoctor task-disk compare --from "$BASELINE" --details</code></pre>
+<p>Run the comparison from the same workspace. Add <code>--worktree</code> at baseline time for each linked checkout involved. Git worktree discovery requires Git 2.36 or newer. Both commands accept <code>--workspace PATH</code>. DevDoctor measures workspace files and recognized project artifacts, compares selected worktrees separately, and reports changes to shared npm, pip, pnpm, and uv caches in their own section. Repeat <code>--shared-provider ID</code> when capturing the baseline to choose different caches.</p>
+<p>The report calls out overlap, changed scope, and unknown measurements. Other processes can contribute during the interval. DevDoctor keeps the newest 50 local task baselines. Use <code>--json</code> for a compact report without paths or <code>--details</code> to see all changed paths locally.</p>
+
 <h2><code>providers</code> — what is available here</h2>
 <p>Lists registered providers and whether each is available on this machine. See the <a href="providers.html">provider catalogue</a> for paths and cleanup actions.</p>
+
+<h2><code>review</code> — open recommendations in the local UI</h2>
+<pre><code>devdoctor review --port 8731 --provider pip-cache --provider pnpm-store --open</code></pre>
+<p>Use the port printed by the running local UI. The command prints an expiring link containing only an opaque reference. Repeat <code>--provider</code> for up to six provider IDs. <code>--open</code> opens the link in the default browser. Execution is controlled by the usual prompts and final confirmation inside DevDoctor. See <a href="agents.html">Docs for agents</a>.</p>
 
 <h2><code>serve</code> — local web UI</h2>
 <pre><code>devdoctor serve                         # needs the web extra; opens a browser tab

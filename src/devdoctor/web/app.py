@@ -18,6 +18,8 @@ from devdoctor.config import load_app_settings
 from devdoctor.logging_config import configure_logging
 from devdoctor.ports import Shell
 from devdoctor.storage import build_storage
+from devdoctor.web.cleanup_reviews import CleanupReviews
+from devdoctor.web.disk_dashboard_cache import DiskDashboardCache
 from devdoctor.web.middleware import HostHeaderMiddleware
 from devdoctor.web.routes_clean import router as clean_router
 from devdoctor.web.routes_dashboard import router as dashboard_router
@@ -92,14 +94,28 @@ def build_app(
     # uvicorn's own logging config. DEVDOCTOR_VERBOSE=1 raises us to DEBUG.
     configure_logging(_env_flag("DEVDOCTOR_VERBOSE"))
 
-    app = FastAPI(title="DevDoctor", version=__version__)
+    # DevDoctor is local-only. Newer FastAPI versions enable native telemetry
+    # when providers are available, and can read exporter settings from the environment.
+    app = FastAPI(
+        title="DevDoctor",
+        version=__version__,
+        telemetry={
+            "tracing": False,
+            "metrics": False,
+            "logs": False,
+            "operation_spans": False,
+            "auto_configure": False,
+        },
+    )
     app.add_middleware(HostHeaderMiddleware, allowed_hosts=allowed_hosts)
     app.state.shell = shell
     app.state.app_settings = load_app_settings()
     app.state.storage = build_storage(app.state.app_settings)
+    app.state.disk_dashboard_cache = DiskDashboardCache()
 
     # Single-slot registry for the active cleanup job.
     app.state.runner_registry = RunnerRegistry()
+    app.state.cleanup_reviews = CleanupReviews()
 
     # Progress of the scan running in this process, for /api/scan/progress.
     app.state.scan_progress = ScanProgressHub()

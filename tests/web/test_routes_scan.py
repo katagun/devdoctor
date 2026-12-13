@@ -4,12 +4,14 @@ import socket
 import threading
 from pathlib import Path
 
+import pytest
 from httpx import AsyncClient
 from httpx_sse import aconnect_sse
 from starlette.testclient import TestClient
 
+from devdoctor import coverage
 from devdoctor.discovery import ProviderFinished, ProviderStarted, ScanStarted
-from devdoctor.types import ProviderTiming
+from devdoctor.types import ProviderTiming, SnapshotKind
 from devdoctor.web.app import build_app
 from tests.conftest import FakeShell
 from tests.web.sse_server import run_server
@@ -42,6 +44,50 @@ def test_disk_scan_alias_returns_report_json(tmp_path, monkeypatch):
     body = r.json()
     assert "entries" in body
     assert "scanned_at" in body
+
+
+def test_coverage_measures_unclassified_paths_without_saving_scan_state(tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    sizes = {"largest": 16_384, "smaller": 4_096, "provider-data": 32_768}
+    for name, size in sizes.items():
+        path = home / name
+        path.mkdir(parents=True)
+        (path / "file").write_bytes(b"x" * size)
+    locked = home / "locked"
+    locked.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("DEVDOCTOR_PROJECT_ROOTS", str(home))
+    client = _client(tmp_path, monkeypatch)
+    (tmp_path / "paths.yaml").write_text(
+        "- name: fixture-cache\n"
+        "  platforms: [darwin, linux]\n"
+        "  risk: safe\n"
+        f"  paths: ['{home / 'provider-data'}']\n"
+        "  recipe: 'rm -rf {path}'\n"
+    )
+    real_list = coverage._list
+
+    def unreadable_listing(directory, *args):
+        if Path(directory) == locked.resolve():
+            return None
+        return real_list(directory, *args)
+
+    monkeypatch.setattr(coverage, "_list", unreadable_listing)
+
+    response = client.get("/api/disk/coverage")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["classified_bytes"] == sizes["provider-data"]
+    assert [(Path(row["path"]).name, row["bytes"]) for row in body["unclassified"]] == [
+        ("largest", sizes["largest"]),
+        ("smaller", sizes["smaller"]),
+    ]
+    assert body["skipped"] == 1
+    assert body["skipped_paths"] == [str(locked.resolve())]
+    assert client.get("/api/dashboard/disk-summary").json() is None
+    assert client.get("/api/snapshots").json() == []
+    assert all((home / name / "file").stat().st_size == size for name, size in sizes.items())
 
 
 def test_scan_respects_risk_filter(tmp_path, monkeypatch):
@@ -327,11 +373,24 @@ def test_scan_route_reports_progress_to_the_hub(tmp_path, monkeypatch) -> None:
     assert snap.done == snap.total == len(resp.json()["per_provider"])
 
 
-async def test_concurrent_scans_of_the_same_filters_share_one_scan(tmp_path, monkeypatch):
+@pytest.mark.parametrize("second_path", ["/api/scan", "/api/disk/coverage"])
+async def test_concurrent_requests_share_unfiltered_discovery(tmp_path, monkeypatch, second_path):
     """Two identical full scans used to run at once and slow each other about 5x."""
-    from devdoctor.web import routes_scan
+    from devdoctor.web import routes_scan, scan_coalescer
 
+    # A second request has joined only once it waits on the leader's future.
+    joined = threading.Event()
+
+    class ObservedFuture(scan_coalescer.Future):
+        def result(self, timeout=None):
+            joined.set()
+            return super().result(timeout)
+
+    monkeypatch.setattr(scan_coalescer, "Future", ObservedFuture)
     sock, port = _bind_loopback_socket()
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
     app = _app_for_port(tmp_path, monkeypatch, port)
     real_scan = routes_scan.discovery.scan
     entered, release = threading.Event(), threading.Event()
@@ -360,8 +419,8 @@ async def test_concurrent_scans_of_the_same_filters_share_one_scan(tmp_path, mon
             second = None
             try:
                 assert await asyncio.to_thread(entered.wait, 10)
-                second = asyncio.create_task(c.get("/api/scan", timeout=15))
-                await asyncio.sleep(0.3)  # the second request reaches the server and joins
+                second = asyncio.create_task(c.get(second_path, timeout=15))
+                assert await asyncio.to_thread(joined.wait, 10), "the second scan did not join"
             finally:
                 release.set()
                 one = await first
@@ -369,6 +428,85 @@ async def test_concurrent_scans_of_the_same_filters_share_one_scan(tmp_path, mon
 
     assert one.status_code == 200
     assert two is not None and two.status_code == 200
-    assert one.json()["entries"] == two.json()["entries"]
+    if second_path == "/api/disk/coverage":
+        assert two.json()["unclassified"] == []
+    else:
+        assert one.json()["entries"] == two.json()["entries"]
     assert len(calls) == 1
     assert len(writes) == 1
+
+
+@pytest.mark.parametrize("refresh_while_pending", [False, True])
+async def test_scan_started_before_cleanup_cannot_restore_saved_state(
+    tmp_path, monkeypatch, refresh_while_pending
+):
+    from devdoctor.web import routes_scan
+
+    sock, port = _bind_loopback_socket()
+    app = _app_for_port(tmp_path, monkeypatch, port)
+    real_scan = routes_scan.discovery.scan
+    scanned, release = threading.Event(), threading.Event()
+
+    def gated_scan(*args, **kwargs):
+        report = real_scan(*args, **kwargs)
+        if not scanned.is_set():
+            scanned.set()
+            assert release.wait(10), "test did not release the scan"
+        return report
+
+    monkeypatch.setattr(routes_scan.discovery, "scan", gated_scan)
+    with run_server(app, sock):
+        async with AsyncClient(base_url=f"http://127.0.0.1:{port}") as client:
+            url = "/api/scan?snapshot=true&snapshot_min_interval_ms=86400000"
+            pending = asyncio.create_task(client.get(url, timeout=15))
+            try:
+                assert await asyncio.to_thread(scanned.wait, 10), "scan never reached storage"
+                app.state.disk_dashboard_cache.invalidate(app.state.storage)
+                if refresh_while_pending:
+                    # A refresh must not join the pre-cleanup scan.
+                    fresh = await client.get(url, timeout=5)
+                    assert fresh.status_code == 200
+            finally:
+                release.set()
+                result = await pending
+
+            assert result.status_code == 200
+            storage = app.state.storage
+            if not refresh_while_pending:
+                assert (await client.get("/api/dashboard/disk-summary")).json() is None
+                assert not storage.list_disk_snapshots(kind=SnapshotKind.AUTO)
+                fresh = await client.get(url)
+                assert fresh.status_code == 200
+            assert (await client.get("/api/dashboard/disk-summary")).json() is not None
+            [saved] = storage.list_disk_snapshots(kind=SnapshotKind.AUTO)
+            assert saved.scanned_at == fresh.json()["scanned_at"]
+            assert saved.scanned_at != result.json()["scanned_at"]
+
+
+def test_duplicate_search_is_on_demand_and_does_not_store_snapshots(tmp_path, monkeypatch):
+    from devdoctor import duplicates
+
+    client = _client(tmp_path, monkeypatch)
+    home = tmp_path / "home"
+    downloads = home / "Downloads"
+    downloads.mkdir(parents=True)
+    for name in ("first", "second"):
+        (downloads / name).write_bytes(b"test")
+    calls = []
+    real = duplicates.find_duplicates
+
+    def search(root):
+        calls.append(root)
+        return real(root, minimum=4)
+
+    monkeypatch.setattr(duplicates, "find_duplicates", search)
+    assert client.get("/api/scan").status_code == 200
+    assert not calls
+    result = client.get("/api/disk/duplicates")
+    assert result.status_code == 200
+    assert calls == [home]
+    body = result.json()
+    assert body["risk"] == "dangerous"
+    assert body["repeated_bytes"] == 4
+    assert body["groups"][0]["paths"] == [str(downloads / n) for n in ("first", "second")]
+    assert not client.app.state.storage.list_disk_snapshots()

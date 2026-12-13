@@ -94,4 +94,50 @@ describe("a scan already in flight when a cleanup finishes", () => {
     await waitFor(() => expect(result.current.scan.data).toBeDefined());
     expect(result.current.scan.data!.rows.map((r) => r.id)).toEqual(["p:/x/kept"]);
   });
+
+  it("keeps the refreshed footprint and leaves an unrelated cached filter alone", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    );
+    const startedAt = new Date(Date.now() - 60_000).toISOString();
+    const oldScan = { rows: [GONE], totalBytes: 100, scannedAt: startedAt, startedAt, coverage: null };
+    const unrelatedKey = ["scan", { provider: "other" }];
+    const affectedKey = ["scan", { provider: "p" }];
+    const unrelatedScan = { ...oldScan, rows: [{ ...GONE, provider: "other" }] };
+    client.setQueryData(unrelatedKey, unrelatedScan, { updatedAt: 10 });
+    client.setQueryData(affectedKey, oldScan, { updatedAt: 20 });
+    const { result } = renderHook(
+      () => ({ scan: useScan(), wizard: useCleanupWizard({ entries: [GONE] }) }),
+      { wrapper },
+    );
+    await waitFor(() => expect(result.current.scan.isFetching).toBe(true));
+    await act(async () => {
+      await result.current.wizard.startJob();
+    });
+    const entry = { ...GONE, recipe: ["p prune"] };
+    act(() =>
+      FakeEventSource.instances.at(-1)!.emit("done", {
+        results: [{ entry_id: GONE.id, status: "ok", freed_bytes: 0, estimate_unknown: true }],
+        provider_refresh: {
+          started_at: new Date().toISOString(),
+          providers: ["p"],
+          entries: [{ ...entry, size_bytes: 40, footprint_bytes: 40, reclaimable_bytes: null }],
+        },
+      }),
+    );
+
+    expect(client.getQueryData(affectedKey)).toMatchObject({
+      rows: [{ id: GONE.id, size_bytes: 40, reclaimable_bytes: null }],
+      totalBytes: 0,
+    });
+    expect(client.getQueryState(affectedKey)?.dataUpdatedAt).toBe(20);
+    expect(client.getQueryData(unrelatedKey)).toBe(unrelatedScan);
+    expect(client.getQueryState(unrelatedKey)?.dataUpdatedAt).toBe(10);
+
+    await act(async () => {
+      scanResponse.resolve({ entries: [entry], scanned_at: startedAt, started_at: startedAt });
+    });
+    await waitFor(() => expect(result.current.scan.data?.rows[0].size_bytes).toBe(40));
+  });
 });

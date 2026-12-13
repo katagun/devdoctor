@@ -8,6 +8,7 @@ from devdoctor.storage import build_storage
 from devdoctor.types import (
     CleanupOpts,
     CommandAction,
+    DeletePathAction,
     Entry,
     Refusal,
     RefusalKind,
@@ -196,6 +197,40 @@ async def test_runner_multi_entry_attributes_events_to_correct_entry():
     # Both entries should have an execute_start event with their own id.
     assert set(starts) == {"A", "B"}
     await asyncio.wait_for(task, timeout=1)
+
+
+async def test_refresh_scope_includes_failed_commands_and_excludes_skipped_providers():
+    rep = _report(
+        _e("attempted", "attempted:1", 100, recipe=["cache-prune"]),
+        _e("skipped", "skipped:2", 200, recipe=["skip-me"]),
+    )
+    refreshed: list[frozenset[str]] = []
+
+    async def fake_run_line(argv: tuple[str, ...]) -> ShellResult:
+        assert argv == ("cache-prune",)
+        return ShellResult(1, "", "failed after changing the cache")
+
+    def refresh(names: frozenset[str]) -> dict:
+        refreshed.append(names)
+        return {"providers": list(names), "entries": [], "started_at": None}
+
+    runner = CleanupRunner(
+        report=rep,
+        opts=CleanupOpts(execute=True),
+        run_line=fake_run_line,
+        refresh_providers=refresh,
+    )
+    task = asyncio.create_task(runner.run())
+    for entry, choice in zip(rep.entries, ("y", "n"), strict=True):
+        assert (await runner.events.get())["event"] == "prompt"
+        await runner.answer_prompt(entry.id, choice)
+    assert (await runner.events.get())["event"] == "awaiting_confirm"
+    await runner.answer_confirm(True)
+
+    done = (await _events_until_done(runner))[-1]["data"]
+    assert refreshed == [frozenset({"attempted"})]
+    assert done["provider_refresh"]["providers"] == ["attempted"]
+    assert {result.status for result in await task} == {"error", "skipped"}
 
 
 def _worktree_owner() -> Entry:
@@ -472,3 +507,38 @@ async def test_a_job_whose_snapshot_delete_was_refused_is_audited_as_failed(monk
     assert "sudo tmutil deletelocalsnapshots /" in result["message"]
     audit = build_storage().read_audit_events(limit=1)[0]
     assert audit["outcome"] == "failed"
+
+
+async def test_late_git_marker_in_second_target_blocks_both_web_deletions(tmp_path):
+    first, second = tmp_path / "first", tmp_path / "second"
+    first.mkdir()
+    second.mkdir()
+    entry = Entry(
+        provider="test",
+        id="group",
+        path=tmp_path,
+        label="group",
+        size_bytes=100,
+        mtime=None,
+        risk=Risk.SAFE,
+        recipe=[],
+        actions=(DeletePathAction(first), DeletePathAction(second)),
+    )
+
+    async def no_command(_argv):
+        raise AssertionError("no command may run")
+
+    runner = CleanupRunner(
+        report=_report(entry), opts=CleanupOpts(execute=True, yes_safe=True), run_line=no_command
+    )
+    task = asyncio.create_task(runner.run())
+    assert (await runner.events.get())["event"] == "awaiting_confirm"
+    (second / ".git").write_text("gitdir: /elsewhere")
+    await runner.answer_confirm(True)
+    [result] = await asyncio.wait_for(task, timeout=5)
+    assert result.status == "skipped"
+    assert result.freed_bytes == 0
+    assert str(second) in result.message
+    events = await _events_until_done(runner)
+    assert [event["event"] for event in events] == ["execute_result", "done"]
+    assert events[0]["data"]["status"] == "skipped"

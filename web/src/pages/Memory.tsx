@@ -1005,7 +1005,10 @@ function SuggestionsPanel({ suggestions }: { suggestions: MemorySuggestion[] }) 
       {pending && (
         <div className="mb-2 border border-risk-reclaim bg-risk-reclaim/5 rounded px-3 py-2 text-[11px] flex items-center gap-3">
           <div className="min-w-0">
-            <div className="text-text">Confirm: {pending.action.label}</div>
+            <div className="text-text">{pending.action.label}?</div>
+            {pending.action.kind === "terminate_process" && (
+              <div className="text-risk-danger">Sends SIGTERM. Unsaved work may be lost.</div>
+            )}
             <div className="text-text-muted truncate">
               {pending.suggestion.title} · {pending.action.risk}
             </div>
@@ -1026,6 +1029,7 @@ function SuggestionsPanel({ suggestions }: { suggestions: MemorySuggestion[] }) 
                   id: pending.action.id,
                   kind: pending.action.kind,
                   target_id: pending.action.target_id,
+                  process_name: pending.action.process_name,
                   label: pending.action.label,
                   estimated_bytes: pending.action.estimated_bytes,
                   risk: pending.action.risk,
@@ -1036,7 +1040,7 @@ function SuggestionsPanel({ suggestions }: { suggestions: MemorySuggestion[] }) 
             }
             className="px-2 py-1 rounded border border-risk-reclaim text-risk-reclaim hover:bg-risk-reclaim/10 disabled:opacity-50"
           >
-            {execute.isPending ? "running..." : "confirm"}
+            {execute.isPending ? "running..." : pending.action.kind === "terminate_process" ? "terminate" : "confirm"}
           </button>
         </div>
       )}
@@ -1104,9 +1108,12 @@ function SuggestionCard({
 }
 
 function isExecutableAction(action: MemoryAction): boolean {
-  return ["stop_container", "stop_service", "quit_app", "terminate_process"].includes(
-    action.kind,
-  );
+  if (action.target_id.startsWith("pid:")) {
+    return action.kind === "terminate_process"
+      && action.id === `terminate:${action.target_id}`
+      && Boolean(action.process_name);
+  }
+  return action.kind === "stop_service" || action.kind === "stop_container";
 }
 
 function ActionPill({

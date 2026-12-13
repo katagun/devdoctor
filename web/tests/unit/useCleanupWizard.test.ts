@@ -365,7 +365,7 @@ describe("useCleanupWizard", () => {
   });
 
   // A full rescan after every cleanup was how two identical scans ended up running at once.
-  it("drops what a cleanup removed from the cached scans instead of rescanning", async () => {
+  it("drops cleaned rows and resets the dashboard summary without rescanning", async () => {
     const qc = new QueryClient();
     const cleaned = { ...ENTRY, footprint_bytes: 100, reclaimable_bytes: 100, shared_bytes: 0, owner: null, group: null, perms: null };
     const other = { ...cleaned, id: "p:/y", path: "/y", label: "other" };
@@ -378,6 +378,8 @@ describe("useCleanupWizard", () => {
     };
     qc.setQueryData(["scan", {}], scan, { updatedAt: 1_000 });
     qc.setQueryData(["history"], []);
+    const dashboardKey = ["dashboard", "disk-summary", "all"];
+    qc.setQueryData(dashboardKey, { entries: [cleaned, other] });
     // A filtered scan the removal doesn't touch: its cache entry must not be
     // re-stamped or replaced just because some other cached scan changed.
     const untouchedRow = { ...cleaned, id: "p:/z", path: "/z", label: "untouched" };
@@ -396,11 +398,12 @@ describe("useCleanupWizard", () => {
     await act(async () => {
       await result.current.startJob();
     });
-    act(() =>
+    act(() => {
+      FakeEventSource.instances[0].emit("execute_start", { entry_id: cleaned.id, cmd: "rm /x" });
       FakeEventSource.instances[0].emit("done", {
         results: [{ entry_id: cleaned.id, status: "ok", freed_bytes: 100 }],
-      }),
-    );
+      });
+    });
 
     const after = qc.getQueryData<ScanResult>(["scan", {}])!;
     expect(after.rows.map((r) => r.id)).toEqual(["p:/y"]);
@@ -412,6 +415,7 @@ describe("useCleanupWizard", () => {
     // dataUpdatedAt), instead of every cached scan being re-stamped.
     expect(qc.getQueryData(["scan", { provider: "other" }])).toBe(otherScan);
     expect(qc.getQueryState(["history"])!.isInvalidated).toBe(true);
+    expect(qc.getQueryData(dashboardKey)).toBeUndefined();
   });
   it("keeps the measured free-space change and the snapshot verdict from done", async () => {
     const { result } = renderWizard();

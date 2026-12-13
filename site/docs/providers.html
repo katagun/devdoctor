@@ -13,9 +13,10 @@
 <h1>Provider catalogue</h1>
 <p class="lede">Providers are the scanners: each one knows where one family of disk usage lives, how big it is, and what cleanup is safe. <code>devdoctor providers</code> shows what is registered and available on <em>your</em> machine. Per-entry labels always win over the family default.</p>
 
+<p>For recursive path deletions, a Git repository or an unreadable directory in any target makes the entire entry advice only. For example, a checkout in Cargo’s Git cache also protects the registry files grouped with it.</p>
 <h2>Safe — regenerable caches</h2>
 <table><tr><th>Provider</th><th>Covers</th></tr>
-<tr><td><code>uv-cache</code>, <code>pip-cache</code>, <code>poetry-cache</code></td><td>Python package download caches (<code>uv-cache</code> asks <code>uv cache dir</code> where the cache is, and forces past the lock a parent <code>uv run</code> holds)</td></tr>
+<tr><td><code>uv-cache</code>, <code>pip-cache</code>, <code>poetry-cache</code></td><td>Python package download caches. If <code>uv cache dir</code> cannot identify the cache, its fallback location is advice only. Under <code>uv run</code>, cleanup uses <code>--force</code> to bypass the parent lock.</td></tr>
 <tr><td><code>npm-cache</code>, <code>pnpm-store</code>, <code>bun-cache</code></td><td>JS package-manager stores</td></tr>
 <tr><td><code>go-caches</code></td><td>Go build, test, fuzz, and module caches</td></tr>
 <tr><td><code>nuget-caches</code></td><td>NuGet global packages, HTTP, temp, plugin caches</td></tr>
@@ -38,7 +39,7 @@
 <tr><td><code>editor-extensions</code></td><td>Installed VS Code, Cursor and Windsurf extensions (advice)</td></tr>
 <tr><td><code>codex-desktop-cache</code> (macOS)</td><td>GPU, HTTP, and code cache directories verified to rebuild in Codex desktop. Quit Codex before cleaning them.</td></tr>
 <tr><td><code>codex-runtimes-cache</code>, <code>exo-models</code></td><td>Codex CLI downloaded runtimes, exo model weights</td></tr>
-<tr><td><code>git-worktrees</code></td><td>Linked worktrees whose branches are fully integrated</td></tr>
+<tr><td><code>git-worktrees</code></td><td>Clean, integrated worktrees without nested repositories or protected ignored data. See the <a href="safety-model.html">safety model</a>.</td></tr>
 <tr><td><code>time-machine-local-snapshots</code> (macOS)</td><td>Local snapshots; all-but-newest bundle plus per-snapshot entries</td></tr>
 <tr><td><code>node-project-dependencies</code></td><td><code>node_modules</code> under common code roots</td></tr>
 <tr><td><code>cargo-targets</code>, <code>cargo-dependency-cache</code></td><td>Cargo build dirs; registry archives and git checkouts</td></tr>
@@ -54,11 +55,25 @@
 
 <h2>Dangerous — may hold user data</h2>
 <table><tr><th>Provider</th><th>Covers</th></tr>
+<tr><td><code>codex-browser-partition-cache</code> (macOS)</td><td>The Codex browser partition's verified <code>Cache_Data</code> path, sized for advice only</td></tr>
 <tr><td><code>codex-desktop-artifact-sessions</code> (macOS)</td><td>Local <code>artifact-sessions</code> directory, sized for advice only</td></tr>
+<tr><td><code>codex-desktop-component-data</code> (macOS)</td><td>Component downloads, installed Chromium components, and certificate revocation data. Advice only.</td></tr>
+<tr><td><code>codex-desktop-update-staging</code> (macOS)</td><td>Sparkle's Codex update staging directory, sized for advice only</td></tr>
 <tr><td><code>codex-cli-storage</code></td><td><code>computer-use</code>, <code>plugins</code>, <code>cache</code>, and <code>.tmp</code> under <code>CODEX_HOME</code> (default <code>~/.codex</code>), sized for advice only</td></tr>
+<tr><td><code>codex-app-server-daemon-packages</code></td><td>Managed daemon packages under <code>CODEX_HOME/packages/app-server-daemon</code> on macOS and Linux, sized for advice only</td></tr>
+<tr><td><code>codex-runtime-state</code></td><td>Codex's <code>state_5.sqlite</code> database and its WAL and SHM sidecars, sized as one advice-only entry on macOS and Linux</td></tr>
+<tr><td><code>grok-build-cli-binaries</code></td><td>Managed Grok Build CLI binaries under <code>$GROK_HOME/downloads</code> on macOS and Linux, sized for advice only</td></tr>
+<tr><td><code>grok-build-runtime</code></td><td>Grok Build's unpacked <code>$GROK_HOME/runtime</code> directory on macOS and Linux, sized for advice only</td></tr>
+<tr><td><code>grok-build-bundled-skills</code></td><td>Grok Build's <code>$GROK_HOME/bundled/skills</code> directory on macOS and Linux, sized for advice only</td></tr>
+<tr><td><code>exo-event-log</code></td><td>exo's <code>event_log</code> directory on macOS and Linux, sized as one advice-only entry</td></tr>
 <tr><td><code>codex-sessions</code>, <code>claude-code-sessions</code></td><td>Agent transcripts in age buckets; only buckets past the 90-day retention floor are offered, one session at a time</td></tr>
 <tr><td><code>openclaw-gateway-logs</code></td><td>Gateway service logs, dated structured logs, and numbered archives in known OpenClaw log directories. Advice only.</td></tr>
-<tr><td><code>opencode-sessions</code></td><td>OpenCode's session database, counted by age read-only; never edited</td></tr>
+<tr><td><code>openclaw-node-compile-cache</code></td><td>OpenClaw's state-directory and namespaced Node compile caches on macOS and Linux, sized for advice only</td></tr>
+<tr><td><code>openclaw-npm-plugin-packages</code></td><td>OpenClaw's managed npm plugin packages and dependencies on macOS and Linux, sized for advice only</td></tr>
+<tr><td><code>openclaw-sessions</code></td><td>Transcript and trajectory files by age, legacy session indexes and agent databases. Advice only.</td></tr>
+<tr><td><code>openclaw-transcript-backups</code></td><td>OpenClaw's legacy transcript-repair backups, one advice-only entry per agent's sessions directory</td></tr>
+<tr><td><code>opencode-sessions</code></td><td>OpenCode's session database with read-only age counts from the legacy <code>session</code> or newer <code>session_v2</code> table</td></tr>
+<tr><td><code>opencode-logs</code></td><td>OpenCode diagnostic logs, sized for advice only on macOS and Linux</td></tr>
 <tr><td><code>large-files</code></td><td>Unusually large files — user data until you say otherwise</td></tr>
 <tr><td><code>downloads</code></td><td><code>~/Downloads</code></td></tr>
 <tr><td><code>conda-environments</code></td><td>Non-base Conda environments (may hold your work)</td></tr>
@@ -67,16 +82,73 @@
 
 <h2>Check Codex storage</h2>
 <p>The CLI provider reports four directories separately. The <code>.tmp</code> directory can contain bundled plugin data, marketplace files, and locks. Use <code>codex plugin remove</code> to uninstall an individual plugin.</p>
-<p>The Codex storage providers are available from <a href="https://github.com/katagun/devdoctor/releases/tag/v0.2.0">v0.2.0</a>.</p>
+<p><a href="https://github.com/katagun/devdoctor/releases/tag/v0.2.0">v0.2.0</a> introduced the CLI storage, desktop cache, and artifact session providers.</p>
 <pre><code>devdoctor providers
 devdoctor scan --provider codex-cli-storage --json
 # macOS
-devdoctor scan --provider codex-desktop-cache,codex-desktop-artifact-sessions --json</code></pre>
-<p>Codex desktop 26.1120.50957 recreated files in the six listed cache directories when restarted in an isolated profile.</p>
+devdoctor scan --provider codex-desktop-cache,codex-desktop-artifact-sessions --json
+devdoctor scan --provider codex-desktop-component-data --json</code></pre>
+<p>The Codex desktop cache list covers <code>GraphiteDawnCache</code> and five directories under <code>Default</code> in <code>~/Library/Application Support/Codex</code>, plus <code>Cache</code> and <code>Code Cache</code> in <code>~/Library/Caches/Codex/Default</code>. Codex desktop 26.1120.50957 recreated files in these directories after they were moved aside and the app was restarted in an isolated profile.</p>
+<p><code>codex-desktop-component-data</code> measures these directories under <code>~/Library/Application Support/Codex</code> as separate advice-only entries. Leave them for Codex to manage.</p>
+<ul>
+<li><code>component_crx_cache</code></li>
+<li><code>CertificateRevocation</code></li>
+<li><code>WasmTtsEngine</code></li>
+<li><code>WidevineCdm</code></li>
+<li><code>OnDeviceHeadSuggestModel</code></li>
+</ul>
+<p>Run <code>devdoctor scan --provider codex-browser-partition-cache --json</code> to measure <code>~/Library/Caches/Codex/Default/Partitions/codex-browser-app/Cache/Cache_Data</code>. The provider reports only this directory and skips paths redirected by symlinks. The entry is advice-only. A signed-out isolated launch recreated the directory. Offering cleanup would require confirming both the rebuild and successful navigation after restart in the same signed-in isolated profile.</p>
+<p>Run <code>devdoctor scan --provider codex-desktop-update-staging --json</code> to measure <code>~/Library/Caches/com.openai.codex/org.sparkle-project.Sparkle/Installation</code>. The entry reports disk usage as advice only because Sparkle may be preparing an update. With Codex active, open its app menu in the macOS menu bar and choose <strong>Check for Updates</strong>. Follow the prompt when you are ready to install and restart. See <a href="https://help.openai.com/en/articles/20001275-chatgpt-work-and-codex">OpenAI's desktop update instructions</a>.</p>
+<p>Run <code>devdoctor scan --provider codex-app-server-daemon-packages --json</code> to measure the managed daemon package store under <code>CODEX_HOME/packages/app-server-daemon</code> (default <code>~/.codex/packages/app-server-daemon</code>). The provider counts installed releases once and skips the <code>current</code> selection symlink. It reports one advice-only entry. Codex manages the packages used to start the daemon. <a href="https://github.com/openai/codex/blob/main/codex-rs/app-server-daemon/README.md">Codex daemon package layout</a></p>
+<p>Run <code>devdoctor scan --provider codex-runtime-state --json</code> to measure <code>state_5.sqlite</code> and its <code>-wal</code> and <code>-shm</code> files. The provider measures allocated disk space from file metadata. Codex manages the database and its sidecars, which hold resumable runtime state.</p>
+<p>DevDoctor looks for the top-level <code>sqlite_home</code> setting in Codex's user <code>config.toml</code>, then checks <code>CODEX_SQLITE_HOME</code>, then uses <code>CODEX_HOME</code> (default <code>~/.codex</code>). Relative config paths are based on the config file's directory. Relative environment overrides are based on the scan's working directory. See <a href="https://github.com/openai/codex/blob/main/codex-rs/config/src/config_toml.rs">Codex's SQLite configuration</a>.</p>
 
 <h2>Check OpenClaw logs</h2>
 <pre><code>devdoctor scan --provider openclaw-gateway-logs --json</code></pre>
 <p>The provider checks <code>logs/</code> under <code>OPENCLAW_STATE_DIR</code> or the standard state and profile directories under <code>OPENCLAW_HOME</code> or your home. On macOS it also checks <code>~/Library/Logs/openclaw</code>. Gateway stdout and stderr can stay open for writes. See <a href="https://docs.openclaw.ai/logging">OpenClaw logging</a> for structured log rotation.</p>
+
+<h2>Check OpenClaw Node compile caches</h2>
+<pre><code>devdoctor scan --provider openclaw-node-compile-cache --json</code></pre>
+<p>For the older layout, DevDoctor checks <code>tmp/node-compile-cache</code> under <code>OPENCLAW_STATE_DIR</code> when set or under the <code>.openclaw</code> and <code>.openclaw-*</code> directories in <code>OPENCLAW_HOME</code> or your home directory. For the worker cache, it checks <code>node-compile-cache/openclaw</code> under the OS temporary directory. When <code>NODE_COMPILE_CACHE</code> is set, the worker cache scan uses only the <code>openclaw</code> subtree of that directory. Each cache is advice-only. <a href="https://docs.openclaw.ai/help/environment#temporary-compile-cache">OpenClaw compile-cache documentation</a></p>
+
+<h2>Check OpenClaw npm plugin packages</h2>
+<pre><code>devdoctor scan --provider openclaw-npm-plugin-packages --json</code></pre>
+<p>DevDoctor measures the managed <code>npm/</code> store under <code>OPENCLAW_STATE_DIR</code> when set, or checks <code>.openclaw</code> and <code>.openclaw-*</code> under <code>OPENCLAW_HOME</code> or your home directory. One advice-only entry per store includes the legacy shared <code>npm/node_modules</code> and current per-plugin projects under <code>npm/projects</code>. Files shared by hard links within a store are counted once. Generic project dependency cleanup skips the managed stores because OpenClaw loads plugins from them. <a href="https://docs.openclaw.ai/plugins/dependency-resolution">OpenClaw plugin dependency resolution</a></p>
+
+<h2>Check OpenClaw session history</h2>
+<pre><code>devdoctor scan --provider openclaw-sessions --json</code></pre>
+<p>DevDoctor reads file metadata under <code>OPENCLAW_STATE_DIR</code> or the standard <code>.openclaw</code> and <code>.openclaw-*</code> profiles under <code>OPENCLAW_HOME</code> or your home directory. Within each agent's <code>sessions/</code> directory, the newest modification time among a transcript, its reset or deleted archives, and adjacent trajectory and pointer files determines their age group. DevDoctor never follows pointers. It measures <code>sessions.json</code> and <code>agent/openclaw-agent.sqlite</code> separately, including WAL and SHM files. Database sizes can include other agent state.</p>
+<p>No age group offers deletion. File age cannot show whether a session is active. Use <code>openclaw sessions cleanup --dry-run</code> in the matching profile to preview OpenClaw's own retention decisions. See <a href="https://docs.openclaw.ai/concepts/session">OpenClaw session storage</a> and <a href="https://docs.openclaw.ai/cli/sessions">session maintenance</a>.</p>
+
+<h2>Check OpenClaw transcript backups</h2>
+<pre><code>devdoctor scan --provider openclaw-transcript-backups --json</code></pre>
+<p>The provider measures files named <code>&lt;session&gt;.jsonl.bak-&lt;pid&gt;-&lt;timestamp&gt;</code> in the standard <code>agents/&lt;agent&gt;/sessions</code> layout. It uses <code>OPENCLAW_STATE_DIR</code> when set, or checks <code>.openclaw</code> and <code>.openclaw-*</code> under <code>OPENCLAW_HOME</code> or your home directory. These copies can hold original conversation data, so the provider offers advice only. See <a href="https://github.com/openclaw/openclaw/blob/v2026.5.7/src/agents/session-file-repair.ts">OpenClaw's transcript repair</a>.</p>
+
+<h2>Check Grok Build CLI binaries</h2>
+<pre><code>devdoctor scan --provider grok-build-cli-binaries --json</code></pre>
+<p>The provider measures versioned <code>agent-host</code> binaries installed in <code>~/.grok/downloads</code> or <code>$GROK_HOME/downloads</code> when <code>GROK_HOME</code> is set. The scan reports one advice-only entry per physical binary. It skips symlinked launchers such as <code>grok</code>, <code>agent-host</code>, and <code>cursor-agent</code>, which can point to the same file. Leave installed versions for Grok Build to manage. <a href="https://docs.grok.com/build/whats-new">Grok Build CLI</a></p>
+
+<h2>Check the Grok Build runtime</h2>
+<pre><code>devdoctor scan --provider grok-build-runtime --json</code></pre>
+<p>DevDoctor measures the unpacked runtime under <code>~/.grok/runtime</code> or <code>$GROK_HOME/runtime</code> when <code>GROK_HOME</code> is set. It reports one advice-only entry for this directory. The <code>grok-build-cli-binaries</code> provider reports the installed CLI binaries in <code>downloads</code> separately. Leave the unpacked files for Grok Build to manage.</p>
+
+<h2>Check Grok Build bundled skills</h2>
+<pre><code>devdoctor scan --provider grok-build-bundled-skills --json</code></pre>
+<p>DevDoctor measures <code>~/.grok/bundled/skills</code> or <code>$GROK_HOME/bundled/skills</code> when <code>GROK_HOME</code> is set. It reports one advice-only entry for this directory, skips symlink redirects, and leaves user-installed and workspace skills outside this provider's scope. Leave bundled skills for Grok Build to manage.</p>
+
+<h2>Check OpenCode diagnostic logs</h2>
+<pre><code>devdoctor scan --provider opencode-logs --json</code></pre>
+<p>The provider checks <code>~/.local/share/opencode/log</code> by default and <code>$XDG_DATA_HOME/opencode/log</code> when <code>XDG_DATA_HOME</code> is set. It measures <code>opencode.log</code>, channel-specific <code>opencode-*.log</code> files, and older dated logs and <code>dev.log</code>. OpenCode can write to these files while running, so the provider offers advice only. See <a href="https://opencode.ai/docs/troubleshooting/">OpenCode troubleshooting</a>.</p>
+
+<h2>Check exo event logs</h2>
+<pre><code>devdoctor scan --provider exo-event-log --json</code></pre>
+<p>The provider measures exo's <code>event_log</code> directory as one advice-only entry. Leave the logs for exo to manage.</p>
+<ul>
+<li>If <code>EXO_HOME</code> is set, use <code>$EXO_HOME/event_log</code>. Relative <code>EXO_HOME</code> values are interpreted from your home directory.</li>
+<li>On macOS, the default is <code>~/.exo/event_log</code>.</li>
+<li>On Linux, the default is <code>~/.local/share/exo/event_log</code>. If <code>XDG_DATA_HOME</code> is set, use <code>$XDG_DATA_HOME/exo/event_log</code>.</li>
+</ul>
+<p>See <a href="https://github.com/exo-explore/exo/blob/main/src/exo/shared/constants.py">exo's data paths</a>.</p>
 
 <h2>Platform notes</h2>
 <ul>

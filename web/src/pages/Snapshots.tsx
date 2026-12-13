@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { SnapshotGrowth } from "@/components/SnapshotGrowth";
 import { DiffTable } from "@/components/DiffTable";
 import { useCreateSnapshot, useSnapshot, useSnapshots } from "@/hooks/useSnapshots";
 import type { SnapshotMeta } from "@/hooks/useSnapshots";
@@ -239,7 +240,10 @@ export default function Snapshots() {
           {snapshots.length === 0 ? (
             <EmptyState />
           ) : !selected[0] && !selected[1] ? (
-            <HowToUse />
+            <div className="flex flex-col min-h-full">
+              <SnapshotGrowth snapshots={snapshots} />
+              <HowToUse />
+            </div>
           ) : selected[0] && !selected[1] && !compareToLive ? (
             <SingleSnapshotSummary
               meta={snapshots.find((x) => x.name === selected[0])!}
@@ -371,7 +375,7 @@ function EmptyState() {
 
 function HowToUse() {
   return (
-    <div className="h-full flex items-center justify-center p-8">
+    <div className="flex-1 flex items-center justify-center p-8">
       <div className="max-w-md space-y-4">
         <div className="text-text text-[14px] font-medium">How to use snapshots</div>
         <ol className="space-y-2 text-text-dim leading-relaxed">

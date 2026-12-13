@@ -1,8 +1,77 @@
 # Docs for agents
 
-Driving DevDoctor from an LLM or coding agent? This page is the contract.
-(It mirrors `.claude/skills/devdoctor/SKILL.md` in this repo, published here
-so agents outside this checkout can use it too.)
+## Diagnose low disk space in your agent
+
+Install DevDoctor from [GitHub Releases](https://github.com/katagun/devdoctor/releases)
+and make sure `devdoctor` and `python3` are on PATH in the agent's local shell.
+Copy the entire [`devdoctor` skill folder](https://github.com/katagun/devdoctor/tree/main/.agents/skills/devdoctor),
+including `scripts/`, into the skills directory for your client. In this
+repository the skill is already present in the project locations. Pi only
+loads those project skills after a [project trust decision](https://docs.pi.dev/latest/security#understand-project-trust).
+
+| Client | User skill directory | Example request |
+| --- | --- | --- |
+| [Claude Code](https://code.claude.com/docs/en/skills) | `~/.claude/skills/devdoctor/` | `/devdoctor Why did this build run out of disk space?` |
+| [Codex](https://learn.chatgpt.com/docs/build-skills) | `~/.agents/skills/devdoctor/` | `$devdoctor Why did this build run out of disk space?` |
+| [OpenCode](https://opencode.ai/docs/skills/) | `~/.config/opencode/skills/devdoctor/` | `Use the devdoctor skill to diagnose this no-space-left build error.` |
+| [Pi](https://docs.pi.dev/latest/skills) | `~/.agents/skills/devdoctor/` | `/skill:devdoctor Why did this build run out of disk space?` |
+
+Use a local session on the affected machine. The skill reports free space on
+the volume where the command runs and summarizes what DevDoctor's configured
+providers found. It distinguishes allocated size, known reclaim estimates,
+**Unknown** estimates, and advice. Locations on another or unidentified
+volume are labeled separately. A partial result includes counts of diagnostic
+messages and skipped paths when the scan reports them.
+
+The reporter exposes a fixed set of fields to the agent. It omits paths,
+labels, recipes, diagnostic text, and custom catalogue provider names. Its
+scan reads local metadata. The agent client may send the returned summary to
+its model. For full details, open the Disk page or run `devdoctor scan` in
+your local terminal.
+
+## Open recommendations in DevDoctor
+
+When asked to review your suggestions, use the port shown by the running
+local UI and pass the suggested DevDoctor provider IDs. Repeat `--provider`
+for up to six providers.
+
+```sh
+devdoctor review --port 8731 --provider pip-cache --provider pnpm-store
+```
+
+Give the user the printed link, or add `--open` to open it on request.
+DevDoctor measures the suggested providers and previews up to two of the
+largest findings per provider. The link holds an opaque token and lasts up to
+15 minutes while that DevDoctor instance is running. If it expires or the
+findings change, create a fresh one. Start a stopped UI with
+`devdoctor serve --port 8731` and use the new instance's port.
+
+The user chooses what to include, answers the usual prompts, and confirms
+in DevDoctor. Advice and dangerous entries in an agent review are guidance
+only. After cleanup, the summary shows outcomes, measured free-space
+change, and remaining footprints when available. To share a result, copy
+just the outcome counts and free-space change from the local summary. The
+review link is for opening the preview on the same machine.
+
+## Compare disk usage before and after a task
+
+Capture an explicit baseline when the user wants to measure a task. From
+the affected workspace, run `devdoctor task-disk baseline` and keep its
+printed ID. Add `--worktree PATH` for each linked checkout involved in the
+task. Then run `devdoctor task-disk compare --from BASELINE --json` from
+the same workspace. Use the same `--workspace PATH` on both commands if
+your shell is elsewhere.
+
+Report workspace changes, selected worktree changes, and shared cache
+changes separately. Report missing measurements as **Unknown** and mention
+scope changes. These are changes during the interval. Other processes
+and worktrees can contribute. The user can run the comparison with
+`--details` locally to see the paths. See the [CLI reference](cli-reference.md#devdoctor-task-disk--measure-disk-change-during-a-task).
+
+## CLI contract for agents
+
+The rest of this page describes direct CLI use. The portable skill offers
+read-only diagnosis, task disk comparison, and local cleanup review.
 
 ## Capabilities
 
@@ -47,8 +116,8 @@ so agents outside this checkout can use it too.)
 - Sizes are estimates: `footprint_bytes` (allocated),
   `reclaimable_bytes` (expected freeing), `shared_bytes` (hard-linked,
   counted once). Do not present estimates as measured freed bytes.
-- `diagnostics` lists unreadable paths and unavailable providers — mention
-  them so the human knows what the total excludes.
+- `diagnostics` can identify discovery failures and unreadable paths.
+  Summarize the limitations and keep the raw diagnostic text local.
 - The Rich table truncates when captured: always parse `--json`, never the
   human table.
 - `path` may be `null` (non-path entries like snapshots). `risk` is one of

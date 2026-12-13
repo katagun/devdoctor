@@ -6,12 +6,10 @@ groups them into fixed age buckets: one entry per bucket, never one per
 session. A bucket's age is its newest member, so ``--older-than 90d`` selects
 exactly the buckets whose every member is at least 90 days old.
 
-Buckets younger than the retention floor are dangerous and advice only; buckets
-at or beyond it are reclaimable, with one delete action per member. Ids are the
-bucket alone ("90-180d"); discovery prefixes the provider name. The floor
-defaults to 90 days and can be raised or lowered with
-``DEVDOCTOR_SESSION_RETENTION_DAYS``, never below 30. Bucket edges never move,
-so an entry's id is stable across scans and snapshots line up.
+Codex and Claude Code offer buckets at or beyond the retention floor, with
+one delete action per member. The default is 90 days, configurable through
+``DEVDOCTOR_SESSION_RETENTION_DAYS`` with a 30 day minimum. OpenClaw and
+OpenCode only report history. Bucket edges stay fixed for stable snapshot ids.
 """
 
 from __future__ import annotations
@@ -21,12 +19,15 @@ import re
 import sqlite3
 import stat as stat_mod
 import time
+import tomllib
 from collections.abc import Iterable, Iterator
+from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
 
-from devdoctor.providers.base import Provider, _stat_kwargs
-from devdoctor.sizer import allocated_bytes, size_many
+from devdoctor.providers import _openclaw
+from devdoctor.providers.base import Provider, _stat_kwargs, guard_deletions
+from devdoctor.sizer import SizeResult, allocated_bytes, size_many
 from devdoctor.types import (
     AdviceAction,
     CleanupAction,
@@ -71,6 +72,13 @@ class SessionRecord:
     paths: tuple[Path, ...]
     mtime: float
     size_bytes: int
+    directory_size: SizeResult | None = None
+
+
+def _age_bucket(mtime: float, now: float) -> tuple[int, int | None]:
+    # A timestamp in the future belongs in the youngest bucket.
+    days = max(0.0, (now - mtime) / SECONDS_PER_DAY)
+    return next(bucket for bucket in BUCKETS if bucket[1] is None or days < bucket[1])
 
 
 def _bucket_id(lower: int, upper: int | None) -> str:
@@ -104,14 +112,7 @@ def bucket_entries(
     floor = retention_floor_days()
     grouped: dict[tuple[int, int | None], list[SessionRecord]] = {b: [] for b in BUCKETS}
     for record in records:
-        age_days = (clock - record.mtime) / SECONDS_PER_DAY
-        for lower, upper in BUCKETS:
-            if age_days >= lower and (upper is None or age_days < upper):
-                grouped[(lower, upper)].append(record)
-                break
-        else:
-            # Touched in the future: as young as it gets.
-            grouped[BUCKETS[0]].append(record)
+        grouped[_age_bucket(record.mtime, clock)].append(record)
 
     entries: list[Entry] = []
     stat_kwargs = _stat_kwargs(root)
@@ -138,22 +139,25 @@ def bucket_entries(
                 ),
             )
         count = len(members)
+        entry = Entry(
+            provider=provider.name,
+            id=_bucket_id(lower, upper),
+            path=root,
+            label=(
+                f"{title} {noun} untouched {_bucket_words(lower, upper)} · "
+                f"{count} {noun if count != 1 else noun.rstrip('s')}"
+            ),
+            size_bytes=size,
+            mtime=newest,
+            risk=Risk.RECLAIMABLE if offered else Risk.DANGEROUS,
+            recipe=[],
+            usage=DiskUsage(size, size if offered else None),
+            actions=actions,
+            **stat_kwargs,
+        )
         entries.append(
-            Entry(
-                provider=provider.name,
-                id=_bucket_id(lower, upper),
-                path=root,
-                label=(
-                    f"{title} {noun} untouched {_bucket_words(lower, upper)} · "
-                    f"{count} {noun if count != 1 else noun.rstrip('s')}"
-                ),
-                size_bytes=size,
-                mtime=newest,
-                risk=Risk.RECLAIMABLE if offered else Risk.DANGEROUS,
-                recipe=[],
-                usage=DiskUsage(size, size if offered else None),
-                actions=actions,
-                **stat_kwargs,
+            guard_deletions(
+                entry, *(r.directory_size for r in members if r.directory_size is not None)
             )
         )
     return entries
@@ -187,13 +191,7 @@ def _sqlite_files(db: Path, db_stat: os.stat_result) -> Iterator[tuple[Path, os.
 def _count_by_bucket(mtimes: Iterable[float], now: float) -> dict[tuple[int, int | None], int]:
     counts = dict.fromkeys(BUCKETS, 0)
     for mtime in mtimes:
-        age_days = (now - mtime) / SECONDS_PER_DAY
-        for lower, upper in BUCKETS:
-            if age_days >= lower and (upper is None or age_days < upper):
-                counts[(lower, upper)] += 1
-                break
-        else:
-            counts[BUCKETS[0]] += 1
+        counts[_age_bucket(mtime, now)] += 1
     return counts
 
 
@@ -273,6 +271,65 @@ class CodexSessionsProvider(Provider):
         return records
 
 
+class CodexRuntimeStateProvider(Provider):
+    name = "codex-runtime-state"
+    family = "agents"
+    description = "Codex SQLite runtime state"
+    platforms = ("darwin", "linux")
+    risk = Risk.DANGEROUS
+    details = (
+        "Sizes state_5.sqlite and its WAL and SHM sidecars as one advice-only entry. "
+        "Uses sqlite_home in Codex's config.toml, then CODEX_SQLITE_HOME, then Codex home."
+    )
+
+    def discover(self) -> list[Entry]:
+        db = self._sqlite_home() / "state_5.sqlite"
+        db_stat = _regular_file(db)
+        if db_stat is None:
+            return []
+
+        files = dict(_sqlite_files(db, db_stat))
+        size = sum(allocated_bytes(st) for st in files.values())
+        return [
+            Entry(
+                provider=self.name,
+                id="state",
+                path=db,
+                label="Codex runtime state database",
+                size_bytes=size,
+                mtime=max(st.st_mtime for st in files.values()),
+                risk=self.risk,
+                recipe=[],
+                usage=DiskUsage(size, None),
+                actions=(
+                    AdviceAction(
+                        "This database and its sidecars hold resumable runtime state. "
+                        "Leave these files for Codex to manage."
+                    ),
+                ),
+                coverage_paths=tuple(files),
+                **_stat_kwargs(db),
+            )
+        ]
+
+    def _sqlite_home(self) -> Path:
+        codex_home = Path(os.path.expanduser(os.environ.get("CODEX_HOME") or "~/.codex")).absolute()
+        config = codex_home / "config.toml"
+        try:
+            if config.is_file():
+                with config.open("rb") as source:
+                    sqlite_home = tomllib.load(source).get("sqlite_home")
+                if isinstance(sqlite_home, str) and sqlite_home and "\x00" not in sqlite_home:
+                    return codex_home / os.path.expanduser(sqlite_home)
+        except (OSError, ValueError):
+            self.diagnostics.append(
+                f"{self.name}: could not read {config}. Using CODEX_SQLITE_HOME or Codex home."
+            )
+
+        env_home = os.environ.get("CODEX_SQLITE_HOME", "").strip()
+        return Path(os.path.expanduser(env_home)).absolute() if env_home else codex_home
+
+
 # --- Claude Code ------------------------------------------------------------
 
 _UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
@@ -324,7 +381,11 @@ class ClaudeCodeSessionsProvider(Provider):
                 size += sizing.allocated_bytes
                 if sizing.newest_mtime is not None:
                     mtime = max(mtime, sizing.newest_mtime)
-            records.append(SessionRecord(paths, mtime, size))
+            records.append(
+                SessionRecord(
+                    paths, mtime, size, sizings.get(directory) if directory is not None else None
+                )
+            )
         return records
 
 
@@ -387,9 +448,20 @@ class OpenCodeSessionsProvider(Provider):
 
     def _session_mtimes(self, db: Path) -> list[float] | None:
         """Epoch seconds of each session's last update, read-only; None when unreadable."""
+        uri = f"{db.absolute().as_uri()}?mode=ro"
         try:
-            with sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=2.0) as conn:
-                rows = conn.execute("SELECT time_updated FROM session").fetchall()
+            with closing(sqlite3.connect(uri, uri=True, timeout=2.0)) as conn:
+                # Read the schema and timestamps from the same snapshot during migration.
+                conn.execute("BEGIN")
+                has_v2 = conn.execute(
+                    "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'session_v2'"
+                ).fetchone()
+                query = (
+                    "SELECT time_updated FROM session_v2"
+                    if has_v2
+                    else "SELECT time_updated FROM session"
+                )
+                rows = conn.execute(query).fetchall()
         except sqlite3.Error as exc:
             self.diagnostics.append(
                 f"{self.name}: could not read the session table ({exc}); sizes only"
@@ -403,10 +475,112 @@ class OpenCodeSessionsProvider(Provider):
         return mtimes
 
 
+# --- OpenClaw ---------------------------------------------------------------
+
+# Strip the suffix first so a trajectory and its transcript share one age.
+_OPENCLAW_SUFFIX = re.compile(
+    r"\.(?:trajectory-path\.json|(?:trajectory\.)?jsonl"
+    r"(?:\.(?:deleted|reset)\.\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}(?:\.\d{3})?Z)?)\Z"
+)
+_OPENCLAW_STEM = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}(?:-topic-[A-Za-z0-9.!~*'()_%+-]*)?")
+_OPENCLAW_ADVICE = (
+    "OpenClaw may still use this history. File age cannot establish inactivity. "
+    "Preview retention with openclaw sessions cleanup --dry-run in the matching profile."
+)
+
+
+class OpenClawSessionsProvider(Provider):
+    name = "openclaw-sessions"
+    family = "agent-sessions"
+    description = "OpenClaw transcript and trajectory files by age, plus agent databases"
+    platforms = ("darwin", "linux")
+    risk = Risk.DANGEROUS
+    details = (
+        "Groups related transcript and trajectory files by their newest modification time. "
+        "Reports agent databases and legacy indexes separately. Reads only metadata. "
+        "All ages are advice only, even past the session retention floor."
+    )
+
+    def discover(self) -> list[Entry]:
+        now = time.time()
+        entries: list[Entry] = []
+        for agent in _openclaw.agent_directories():
+            sessions = agent / "sessions"
+            if _real_dir(sessions):
+                entries.extend(self._history(sessions, now))
+                index = sessions / "sessions.json"
+                if (st := _regular_file(index)) is not None:
+                    entries.append(
+                        _openclaw.history_entry(
+                            self.name,
+                            index,
+                            {index: st},
+                            label=f"OpenClaw session index · {agent.name}",
+                            advice=_OPENCLAW_ADVICE,
+                        )
+                    )
+            db = agent / "agent" / "openclaw-agent.sqlite"
+            if _real_dir(db.parent) and (st := _regular_file(db)) is not None:
+                entries.append(
+                    _openclaw.history_entry(
+                        self.name,
+                        db,
+                        dict(_sqlite_files(db, st)),
+                        label=f"OpenClaw agent database · {agent.name}",
+                        advice="The database can include other agent state. " + _OPENCLAW_ADVICE,
+                    )
+                )
+        return entries
+
+    def _history(self, directory: Path, now: float) -> list[Entry]:
+        try:
+            paths = sorted(directory.iterdir())
+        except OSError:
+            self._note_skipped([directory])
+            return []
+
+        groups: dict[str, dict[Path, os.stat_result]] = {}
+        skipped: list[Path] = []
+        for path in paths:
+            suffix = _OPENCLAW_SUFFIX.search(path.name)
+            if suffix is None:
+                continue
+            stem = path.name[: suffix.start()]
+            if not _OPENCLAW_STEM.fullmatch(stem):
+                continue
+            try:
+                st = path.lstat()
+            except OSError:
+                skipped.append(path)
+                continue
+            if stat_mod.S_ISREG(st.st_mode):
+                groups.setdefault(stem, {})[path] = st
+        self._note_skipped(skipped)
+
+        buckets: dict[tuple[int, int | None], dict[Path, os.stat_result]] = {b: {} for b in BUCKETS}
+        for files in groups.values():
+            newest = max(st.st_mtime for st in files.values())
+            buckets[_age_bucket(newest, now)].update(files)
+        return [
+            _openclaw.history_entry(
+                self.name,
+                directory,
+                files,
+                bucket=_bucket_id(*bucket),
+                label=f"OpenClaw history · {directory.parent.name} · {_bucket_words(*bucket)}",
+                advice=_OPENCLAW_ADVICE,
+            )
+            for bucket, files in buckets.items()
+            if files
+        ]
+
+
 __all__ = [
     "BUCKETS",
     "ClaudeCodeSessionsProvider",
+    "CodexRuntimeStateProvider",
     "CodexSessionsProvider",
+    "OpenClawSessionsProvider",
     "OpenCodeSessionsProvider",
     "SessionRecord",
     "bucket_entries",

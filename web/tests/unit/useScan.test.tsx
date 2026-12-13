@@ -156,6 +156,37 @@ describe("useScan", () => {
     const byId = Object.fromEntries(result.current.data!.rows.map((r) => [r.id, r]));
     expect(byId.bucket.recipeHint).toBe("rm -f -- /a (+2 more)");
     expect(byId.advice.recipeHint).toBe("echo 'one'");
+    expect(byId.advice.advice).toEqual(["one", "two"]);
+  });
+
+  it("classifies advice from the typed actions even when reclaimability is unknown", async () => {
+    const messages = ["Keep Codex's files.\nUse the app to review updates.", "Leave staged files in place."];
+    const advice = messages.map((message) => ({ kind: "advice", message }));
+    mockApiFetch.mockResolvedValue({
+      entries: [
+        { ...entry("advice", 10, "reclaimable"), actions: advice },
+        {
+          ...entry("prune", 100, "reclaimable"),
+          reclaimable_bytes: null,
+          actions: [{ kind: "command", argv: ["pnpm", "store", "prune"] }],
+        },
+        {
+          ...entry("mixed", 10, "dangerous"),
+          recipe: ["echo 'a note'", "rm -rf /x/mixed"],
+          actions: [advice[0], { kind: "delete_path", path: "/x/mixed" }],
+        },
+      ],
+      scanned_at: "2026-04-25T10:00:00Z",
+      hostname: "h",
+      platform: "darwin",
+      skipped_paths: [],
+    });
+    const { result } = renderHook(() => useScan(), { wrapper });
+    await waitFor(() => expect(result.current.data).toBeTruthy());
+    const byId = Object.fromEntries(result.current.data!.rows.map((row) => [row.id, row]));
+    expect(byId.advice.advice).toEqual(messages);
+    expect(byId.prune.advice).toBeUndefined();
+    expect(byId.mixed.advice).toBeUndefined();
   });
 
   it("passes provider filters through to the scan API", async () => {

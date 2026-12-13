@@ -37,6 +37,9 @@ devdoctor scan --min-size 100M --risk safe,reclaimable
 devdoctor scan --older-than 6mo --sort age   # untouched for six months, oldest first
 devdoctor scan --coverage            # + the largest directories no provider accounts for
 
+devdoctor duplicates                 # review exact copies of files 50 MB and larger
+devdoctor duplicates --min-size 100M --json
+
 devdoctor recipe                     # emit a commented-out cleanup shell script
 devdoctor recipe --provider ollama   # only one section
 devdoctor recipe -o /tmp/cleanup.sh  # write to file
@@ -57,9 +60,10 @@ devdoctor providers                  # show registered providers and their avail
 ```
 
 From a repository checkout, run `uv run devdoctor scan --provider codex-cli-storage`
-to inspect Codex CLI storage. On macOS, `codex-desktop-cache` and
-`codex-desktop-artifact-sessions` report desktop storage. See the
-[provider catalogue](docs/providers.md) for the paths and cleanup behavior.
+to inspect Codex CLI storage. On macOS, `codex-desktop-cache` offers cleanup
+for verified caches. Artifact sessions, component and certificate revocation
+data, and staged updates are advice only. See the
+[provider catalogue](docs/providers.md) for the paths and scan commands.
 
 ### What a cleanup run shows
 
@@ -107,9 +111,10 @@ still fetch missing objects). It needs git 2.36 or later.
 
 | State | Offered as |
 |---|---|
-| integrated, clean, nothing nested inside | **reclaimable**: `git worktree remove <path>`, never `--force` |
+| integrated, clean, no nested repositories or protected ignored data | **reclaimable**: `git worktree remove <path>`, never `--force` |
 | integrated, uncommitted changes | advice |
 | contains nested repository | advice |
+| contains ignored files outside recognized dependency and cache directories | advice |
 | not integrated | advice |
 | locked, broken pointer, no default branch, git error, unverifiable | advice |
 
@@ -118,7 +123,10 @@ still fetch missing objects). It needs git 2.36 or later.
 `git merge-tree` detects this for squash and rebase merges too on git 2.38 or
 later; older git and partial clones detect only true merges and fast-forwards.
 A worktree holding another repository or worktree, even under an ignored path,
-is never offered, because `git worktree remove` would delete it. The contents of
+is never offered, because `git worktree remove` would delete it.
+Ignored files such as `.env` and local databases also block removal. The only
+exceptions are whole ignored directories named `node_modules`, `__pycache__`,
+`.pytest_cache`, `.mypy_cache` or `.ruff_cache`. The contents of
 a removable worktree are counted once, under the worktree, instead of again by
 their own providers. Cleanup re-checks each worktree immediately before removing
 it, so one that changed after the scan is skipped.
@@ -146,7 +154,7 @@ devdoctor clean --execute --provider time-machine-local-snapshots
 
 ```bash
 # Install the GitHub release wheel with the web extra
-uv tool install 'devdoctor[web] @ https://github.com/katagun/devdoctor/releases/download/v0.2.0/devdoctor-0.2.0-py3-none-any.whl'
+uv tool install 'devdoctor[web] @ https://github.com/katagun/devdoctor/releases/download/v0.8.0/devdoctor-0.8.0-py3-none-any.whl'
 
 # Launch
 devdoctor serve

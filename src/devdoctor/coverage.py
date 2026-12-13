@@ -33,6 +33,7 @@ __all__ = ["Coverage", "Unclassified", "detail", "summarise", "unclassified_dire
 # which is where unaccounted space turns out to live; deeper lists noise.
 DEFAULT_DEPTH = 3
 DEFAULT_LIMIT = 10
+_SKIPPED_SAMPLE_LIMIT = 10
 
 DiskUsageFn = Callable[[Path], tuple[int, int, int]]
 
@@ -126,6 +127,7 @@ def detail(
         classified_bytes=coverage.classified_bytes,
         unclassified=found.directories,
         skipped=found.skipped,
+        skipped_paths=found.skipped_paths,
     )
 
 
@@ -134,6 +136,7 @@ class UnclassifiedResult:
     directories: tuple[Unclassified, ...]
     # Paths that could not be read (macOS privacy protection, permissions, vanished).
     skipped: int
+    skipped_paths: tuple[Path, ...]
 
 
 def unclassified_directories(
@@ -151,19 +154,23 @@ def unclassified_directories(
     try:
         root_dev = os.lstat(root).st_dev
     except OSError:
-        return UnclassifiedResult((), 1)
+        return UnclassifiedResult((), 1, (Path(root),))
 
     leaves: list[str] = []
     loose: list[tuple[str, int, bool]] = []  # path, bytes, has subdirectories
     skipped = 0
+    skipped_paths: list[Path] = []
     pending = [(root, 0)]
     while pending:
         directory, level = pending.pop()
         listed = _list(directory, exclude, root_dev)
         if listed is None:
             skipped += 1
+            if len(skipped_paths) < _SKIPPED_SAMPLE_LIMIT:
+                skipped_paths.append(Path(directory))
             continue
         skipped += listed.unreadable
+        skipped_paths.extend(listed.unreadable_paths[: _SKIPPED_SAMPLE_LIMIT - len(skipped_paths)])
         if level + 1 >= depth:
             leaves.extend(listed.subdirectories)
         else:
@@ -176,11 +183,13 @@ def unclassified_directories(
         leaves, size_many([Path(leaf) for leaf in leaves], exclude=exclude), strict=True
     ):
         skipped += len(sizing.skipped_paths)
+        skipped_paths.extend(sizing.skipped_paths[: _SKIPPED_SAMPLE_LIMIT - len(skipped_paths)])
         if sizing.allocated_bytes:
             rows.append(Unclassified(Path(path), sizing.allocated_bytes))
     rows.sort(key=lambda row: (-row.bytes, str(row.path)))
     top = [row if row.files_only else _narrowed(row, exclude, root_dev) for row in rows[:limit]]
-    return UnclassifiedResult(tuple(top), skipped)
+    top.sort(key=lambda row: (-row.bytes, str(row.path)))
+    return UnclassifiedResult(tuple(top), skipped, tuple(skipped_paths))
 
 
 # A child holding at least this share of a row's bytes is the better thing to name.
@@ -216,6 +225,7 @@ class _Listing:
     file_bytes: int
     subdirectories: tuple[str, ...]
     unreadable: int
+    unreadable_paths: tuple[Path, ...]
 
 
 def _list(directory: str, exclude: frozenset[FileId], root_dev: int) -> _Listing | None:
@@ -227,6 +237,7 @@ def _list(directory: str, exclude: frozenset[FileId], root_dev: int) -> _Listing
     file_bytes = 0
     subdirectories: list[str] = []
     unreadable = 0
+    unreadable_paths: list[Path] = []
     with listing:
         for entry in listing:
             try:
@@ -234,6 +245,8 @@ def _list(directory: str, exclude: frozenset[FileId], root_dev: int) -> _Listing
                 is_directory = entry.is_dir(follow_symlinks=False)
             except OSError:
                 unreadable += 1
+                if len(unreadable_paths) < _SKIPPED_SAMPLE_LIMIT:
+                    unreadable_paths.append(Path(entry.path))
                 continue
             if (st.st_dev, st.st_ino) in exclude:
                 continue
@@ -242,7 +255,7 @@ def _list(directory: str, exclude: frozenset[FileId], root_dev: int) -> _Listing
                     subdirectories.append(entry.path)
                 continue
             file_bytes += allocated_bytes(st)
-    return _Listing(file_bytes, tuple(subdirectories), unreadable)
+    return _Listing(file_bytes, tuple(subdirectories), unreadable, tuple(unreadable_paths))
 
 
 def _identities(paths: Iterable[Path]) -> frozenset[FileId]:

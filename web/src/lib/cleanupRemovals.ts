@@ -1,7 +1,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 import type { CacheTableRow } from "@/components/CacheTable";
 import type { CleanupResult } from "@/components/CleanupWizard/CleanupWizardState";
-import type { Removal } from "@/lib/scanRows";
+import type { CleanupUpdate, Removal } from "@/lib/scanRows";
 
 const REMOVALS_KEY = ["cleanup-removals"] as const;
 
@@ -27,14 +27,14 @@ export function removalFrom(
 }
 
 /** Kept for the page's lifetime: nothing observes the key, so it must never be collected. */
-export function recordRemoval(client: QueryClient, removal: Removal): void {
+export function recordRemoval(client: QueryClient, removal: CleanupUpdate): void {
   client.setQueryDefaults(REMOVALS_KEY, { gcTime: Number.POSITIVE_INFINITY });
-  client.setQueryData<Removal[]>(REMOVALS_KEY, (old) => [...(old ?? []), removal]);
+  client.setQueryData<CleanupUpdate[]>(REMOVALS_KEY, (old) => [...(old ?? []), removal]);
 }
 
 /** The removals after a scan began: that scan may still list what they deleted. */
-export function removalsSince(client: QueryClient, startedAt: string | null): Removal[] {
-  const all = client.getQueryData<Removal[]>(REMOVALS_KEY) ?? [];
+export function removalsSince(client: QueryClient, startedAt: string | null): CleanupUpdate[] {
+  const all = client.getQueryData<CleanupUpdate[]>(REMOVALS_KEY) ?? [];
   const started = startedAt === null ? Number.NaN : Date.parse(startedAt);
   if (Number.isNaN(started)) return all;
   return all.filter((removal) => removal.at > started);

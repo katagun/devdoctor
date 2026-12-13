@@ -7,8 +7,15 @@ import stat
 import sys
 from pathlib import Path
 
-from devdoctor.providers.base import Provider, _stat_kwargs
-from devdoctor.sizer import SizeResult, size_many, size_path_detailed
+from devdoctor.providers import _openclaw
+from devdoctor.providers.agent_sessions import _opencode_data_dir
+from devdoctor.providers.base import Provider, _stat_kwargs, guard_deletions
+from devdoctor.sizer import (
+    SizeResult,
+    size_file_from_stat,
+    size_many,
+    size_path_detailed,
+)
 from devdoctor.types import (
     AdviceAction,
     CleanupAction,
@@ -50,7 +57,7 @@ def _path_entry(
         return None
     mtime = sizing.newest_mtime
     estimate = sizing.allocated_bytes if reclaimable is True else None
-    return Entry(
+    entry = Entry(
         provider=provider.name,
         id=id_,
         path=path,
@@ -64,6 +71,7 @@ def _path_entry(
         hardlinks=sizing.hardlinks,
         **_stat_kwargs(path),
     )
+    return guard_deletions(entry, sizing)
 
 
 def running_under_uv() -> bool:
@@ -93,17 +101,36 @@ class UvCacheProvider(Provider):
     platforms = ("darwin", "linux")
     risk = Risk.SAFE
     details = (
-        "Asks uv cache dir for the active cache and clears it with uv cache clean. When "
-        "devdoctor itself runs under uv run or uvx, that parent process holds the cache "
-        "lock until devdoctor exits and a plain uv cache clean would wait for it forever, "
-        "so the cleanup passes --force; the running environment keeps its own copies of "
-        "its packages, so this is safe. Without uv on PATH the directory is deleted."
+        "Uses uv cache dir to identify the active cache and uv cache clean to clear it. "
+        "Under uv run or uvx, --force bypasses the parent process's lock. If uv cannot "
+        "identify the cache, the fallback location is advice only."
     )
 
     def discover(self) -> list[Entry]:
-        uv_available = self._shell.which("uv") is not None
-        path = self._cache_dir(uv_available)
-        if uv_available:
+        path = None
+        if self._shell.which("uv") is not None:
+            result = self._probe(["uv", "cache", "dir"])
+            if result.returncode == 0:
+                path = _path_from_output(result.stdout)
+        if path is None or not path.is_absolute():
+            # A configured directory can contain unrelated data. Never recursively
+            # delete it or run a command against a different, unverified cache.
+            fallback = _default_uv_cache_dir()
+            entry = _path_entry(
+                self,
+                fallback,
+                id_=str(fallback),
+                label=str(fallback),
+                risk=Risk.DANGEROUS,
+                actions=(
+                    AdviceAction(
+                        "Could not verify this location with uv cache dir. Check the active "
+                        "cache with uv before clearing it."
+                    ),
+                ),
+                reclaimable=False,
+            )
+        else:
             argv = ["uv", "cache", "clean"]
             if running_under_uv():
                 argv.append("--force")
@@ -111,27 +138,16 @@ class UvCacheProvider(Provider):
                     "uv-cache: devdoctor is running under uv run or uvx, which holds the uv "
                     "cache lock until it exits; cleanup passes --force to get past it (#127)"
                 )
-            actions: tuple[CleanupAction, ...] = (CommandAction(tuple(argv)),)
-        else:
-            actions = (DeletePathAction(path),)
-        entry = _path_entry(
-            self,
-            path,
-            id_=str(path),
-            label=str(path),
-            risk=self.risk,
-            actions=actions,
-            reclaimable=True,
-        )
+            entry = _path_entry(
+                self,
+                path,
+                id_=str(path),
+                label=str(path),
+                risk=self.risk,
+                actions=(CommandAction(tuple(argv)),),
+                reclaimable=True,
+            )
         return [entry] if entry is not None else []
-
-    def _cache_dir(self, uv_available: bool) -> Path:
-        if uv_available:
-            result = self._probe(["uv", "cache", "dir"])
-            path = _path_from_output(result.stdout) if result.returncode == 0 else None
-            if path is not None:
-                return path
-        return _default_uv_cache_dir()
 
 
 class PnpmStoreProvider(Provider):
@@ -325,30 +341,63 @@ class CargoCacheProvider(Provider):
         total = 0
         hardlinks: list[HardlinkRecord] = []
         skipped: list[Path] = []
-        for path in existing:
-            sizing = size_path_detailed(path)
+        sizings = size_many(existing)
+        for sizing in sizings:
             total += sizing.allocated_bytes
             hardlinks.extend(sizing.hardlinks)
             skipped.extend(sizing.skipped_paths)
         self._note_skipped(skipped)
         if total <= 0:
             return []
-        return [
-            Entry(
-                provider=self.name,
-                id=str(home),
-                path=home,
-                label=str(home),
-                size_bytes=total,
-                mtime=None,
-                risk=self.risk,
-                recipe=[],
-                usage=DiskUsage(total, total),
-                actions=tuple(DeletePathAction(path) for path in existing),
-                hardlinks=tuple(hardlinks),
-                **_stat_kwargs(home),
-            )
-        ]
+        entry = Entry(
+            provider=self.name,
+            id=str(home),
+            path=home,
+            label=str(home),
+            size_bytes=total,
+            mtime=None,
+            risk=self.risk,
+            recipe=[],
+            usage=DiskUsage(total, total),
+            actions=tuple(DeletePathAction(path) for path in existing),
+            hardlinks=tuple(hardlinks),
+            **_stat_kwargs(home),
+        )
+        return [guard_deletions(entry, *sizings)]
+
+
+class CodexAppServerDaemonPackagesProvider(Provider):
+    name = "codex-app-server-daemon-packages"
+    family = "agents"
+    description = "Codex managed app-server daemon packages"
+    platforms = ("darwin", "linux")
+    risk = Risk.DANGEROUS
+    details = (
+        "Sizes packages/app-server-daemon under CODEX_HOME (default ~/.codex) as advice only. "
+        "Counts installed releases without following the current selection symlink."
+    )
+
+    def discover(self) -> list[Entry]:
+        home = Path(os.environ.get("CODEX_HOME") or "~/.codex").expanduser().absolute()
+        packages = home / "packages/app-server-daemon"
+        if not packages.is_dir():
+            return []
+        # The directory sizer skips symlinked subdirectories, including current.
+        entry = _path_entry(
+            self,
+            packages,
+            id_=str(packages),
+            label="Codex app-server daemon packages",
+            risk=self.risk,
+            actions=(
+                AdviceAction(
+                    "Codex uses the selected package to start the app-server daemon. "
+                    "Let Codex manage these packages and their updates."
+                ),
+            ),
+            reclaimable=False,
+        )
+        return [entry] if entry is not None else []
 
 
 class CodexCliStorageProvider(Provider):
@@ -389,9 +438,270 @@ class CodexCliStorageProvider(Provider):
         return entries
 
 
+class CodexBrowserPartitionCacheProvider(Provider):
+    name = "codex-browser-partition-cache"
+    family = "desktop-apps"
+    description = "Codex browser partition cache"
+    platforms = ("darwin",)
+    risk = Risk.DANGEROUS
+    details = (
+        "Sizes only ~/Library/Caches/Codex/Default/Partitions/codex-browser-app/Cache/Cache_Data "
+        "as advice only."
+    )
+
+    def discover(self) -> list[Entry]:
+        cache = (
+            Path.home().resolve()
+            / "Library/Caches/Codex/Default/Partitions/codex-browser-app/Cache/Cache_Data"
+        )
+        if not cache.is_dir() or cache.resolve() != cache:
+            return []
+        entry = _path_entry(
+            self,
+            cache,
+            id_=str(cache),
+            label="Codex browser partition cache",
+            risk=self.risk,
+            actions=(AdviceAction("Leave this browser partition cache for Codex to manage."),),
+            reclaimable=False,
+        )
+        return [entry] if entry is not None else []
+
+
+class CodexDesktopComponentDataProvider(Provider):
+    name = "codex-desktop-component-data"
+    family = "desktop-apps"
+    description = "Codex desktop component and certificate revocation data"
+    platforms = ("darwin",)
+    risk = Risk.DANGEROUS
+    details = (
+        "Sizes component_crx_cache, CertificateRevocation, WasmTtsEngine, WidevineCdm, "
+        "and OnDeviceHeadSuggestModel under ~/Library/Application Support/Codex as advice only."
+    )
+
+    def discover(self) -> list[Entry]:
+        profile = Path.home() / "Library/Application Support/Codex"
+        advice = {
+            profile / "component_crx_cache": "Let Codex manage its downloaded components.",
+            profile / "CertificateRevocation": "Let Codex manage its certificate revocation data.",
+            profile / "WasmTtsEngine": "Let Codex manage its text-to-speech component.",
+            profile / "WidevineCdm": "Let Codex manage its Widevine component.",
+            profile / "OnDeviceHeadSuggestModel": "Codex manages its on-device suggestions model.",
+        }
+        paths = [path for path in advice if path.is_dir()]
+        entries: list[Entry] = []
+        for path, sizing in zip(paths, size_many(paths), strict=True):
+            entry = _path_entry(
+                self,
+                path,
+                id_=str(path),
+                label=str(path),
+                risk=self.risk,
+                actions=(AdviceAction(advice[path]),),
+                reclaimable=False,
+                sizing=sizing,
+            )
+            if entry is not None:
+                entries.append(entry)
+        return entries
+
+
+class CodexDesktopUpdateStagingProvider(Provider):
+    name = "codex-desktop-update-staging"
+    family = "desktop-apps"
+    description = "Codex desktop Sparkle update staging"
+    platforms = ("darwin",)
+    risk = Risk.DANGEROUS
+    details = (
+        "Sizes the Sparkle Installation directory under ~/Library/Caches/com.openai.codex "
+        "as advice only. Review updates from the Codex app menu."
+    )
+
+    def discover(self) -> list[Entry]:
+        staging = (
+            Path.home() / "Library/Caches/com.openai.codex/org.sparkle-project.Sparkle/Installation"
+        )
+        if not staging.is_dir():
+            return []
+        advice = AdviceAction(
+            "Sparkle stages Codex updates here. With Codex active, open its app menu "
+            "in the macOS menu bar and choose Check for Updates to review the update. "
+            "Follow the prompt when you are ready to install and restart."
+        )
+        entry = _path_entry(
+            self,
+            staging,
+            id_=str(staging),
+            label="Codex desktop update staging",
+            risk=self.risk,
+            actions=(advice,),
+            reclaimable=False,
+        )
+        return [entry] if entry is not None else []
+
+
+class ExoEventLogProvider(Provider):
+    name = "exo-event-log"
+    family = "local-ai"
+    description = "exo event-log storage"
+    platforms = ("darwin", "linux")
+    risk = Risk.DANGEROUS
+    details = (
+        "Sizes the event_log directory under EXO_HOME or exo's platform data directory. "
+        "Leave the event logs for exo to manage."
+    )
+
+    def discover(self) -> list[Entry]:
+        home = Path.home()
+        exo_home = os.environ.get("EXO_HOME")
+        if exo_home is not None:
+            data_home = home / exo_home
+        elif sys.platform == "linux":
+            xdg_data_home = os.environ.get("XDG_DATA_HOME", str(home / ".local/share"))
+            data_home = Path(xdg_data_home) / "exo"
+        else:
+            data_home = home / ".exo"
+
+        event_log = (data_home / "event_log").absolute()
+        if not event_log.is_dir():
+            return []
+        entry = _path_entry(
+            self,
+            event_log,
+            id_=str(event_log),
+            label="exo event log",
+            risk=self.risk,
+            actions=(AdviceAction("Leave these event logs for exo to manage."),),
+            reclaimable=False,
+        )
+        return [entry] if entry is not None else []
+
+
+_GROK_BUILD_BINARY_NAME = re.compile(
+    r"agent-host-[0-9]+\.[0-9]+\.[0-9]+-(?:macos|linux)-(?:aarch64|x86_64)"
+)
+
+
+def _grok_home() -> Path:
+    return Path(os.path.expanduser(os.environ.get("GROK_HOME") or "~/.grok")).absolute()
+
+
+class GrokBuildBundledSkillsProvider(Provider):
+    name = "grok-build-bundled-skills"
+    family = "agents"
+    description = "Grok Build bundled skills"
+    platforms = ("darwin", "linux")
+    risk = Risk.DANGEROUS
+    details = "Sizes only bundled/skills under GROK_HOME (default ~/.grok) as advice only."
+
+    def discover(self) -> list[Entry]:
+        skills = _grok_home().resolve() / "bundled/skills"
+        if not skills.is_dir() or skills.resolve() != skills:
+            return []
+        entry = _path_entry(
+            self,
+            skills,
+            id_=str(skills),
+            label="Grok Build bundled skills",
+            risk=self.risk,
+            actions=(AdviceAction("Leave these bundled skills for Grok Build to manage."),),
+            reclaimable=False,
+        )
+        return [entry] if entry is not None else []
+
+
+class GrokBuildCliBinariesProvider(Provider):
+    name = "grok-build-cli-binaries"
+    family = "agents"
+    description = "Grok Build managed CLI binaries"
+    platforms = ("darwin", "linux")
+    risk = Risk.DANGEROUS
+    details = (
+        "Sizes versioned agent-host binaries in downloads under GROK_HOME (default ~/.grok). "
+        "Reports each installed binary as advice only without following launcher aliases."
+    )
+
+    def discover(self) -> list[Entry]:
+        downloads = _grok_home() / "downloads"
+        try:
+            if downloads.is_symlink():
+                return []
+            paths = sorted(downloads.iterdir())
+        except (FileNotFoundError, NotADirectoryError):
+            return []
+        except OSError:
+            self._note_skipped([downloads])
+            return []
+
+        advice = AdviceAction(
+            "Grok Build launchers can share this installed binary. "
+            "Leave installed versions for Grok Build to manage."
+        )
+        entries: list[Entry] = []
+        seen: set[tuple[int, int]] = set()
+        skipped: list[Path] = []
+        for path in paths:
+            if _GROK_BUILD_BINARY_NAME.fullmatch(path.name) is None:
+                continue
+            try:
+                info = path.lstat()
+            except OSError:
+                skipped.append(path)
+                continue
+            identity = (info.st_dev, info.st_ino)
+            if not stat.S_ISREG(info.st_mode) or identity in seen:
+                continue
+            seen.add(identity)
+            entry = _path_entry(
+                self,
+                path,
+                id_=str(path),
+                label=f"Grok Build CLI binary · {path.name}",
+                risk=self.risk,
+                actions=(advice,),
+                reclaimable=False,
+                sizing=size_file_from_stat(path, info),
+            )
+            if entry is not None:
+                entries.append(entry)
+        self._note_skipped(skipped)
+        return entries
+
+
+class GrokBuildRuntimeProvider(Provider):
+    name = "grok-build-runtime"
+    family = "agents"
+    description = "Grok Build unpacked runtime"
+    platforms = ("darwin", "linux")
+    risk = Risk.DANGEROUS
+    details = (
+        "Sizes the unpacked runtime under GROK_HOME (default ~/.grok) as advice only. "
+        "Installed CLI binaries are measured by grok-build-cli-binaries."
+    )
+
+    def discover(self) -> list[Entry]:
+        runtime = _grok_home() / "runtime"
+        if runtime.is_symlink() or not runtime.is_dir():
+            return []
+        entry = _path_entry(
+            self,
+            runtime,
+            id_=str(runtime),
+            label="Grok Build unpacked runtime",
+            risk=self.risk,
+            actions=(AdviceAction("Leave the unpacked runtime files for Grok Build to manage."),),
+            reclaimable=False,
+        )
+        return [entry] if entry is not None else []
+
+
 _OPENCLAW_SERVICE_LOG = re.compile(r"gateway(?:-[A-Za-z0-9_-]+)?(?:\.err)?\.log")
 _OPENCLAW_DATED_LOG = re.compile(
     r"openclaw(?:-[a-z0-9-]+)?-[0-9]{4}-[0-9]{2}-[0-9]{2}(?:\.[1-5])?\.log"
+)
+_OPENCLAW_REPAIR_BACKUP = re.compile(
+    r"(?P<session>[A-Za-z0-9][A-Za-z0-9._-]{0,127}(?:-topic-[A-Za-z0-9.!~*'()_%+-]*)?)"
+    r"\.jsonl\.bak-[0-9]+-[0-9]{13}"
 )
 
 
@@ -407,17 +717,9 @@ class OpenClawGatewayLogsProvider(Provider):
     )
 
     def discover(self) -> list[Entry]:
-        home = Path.home()
-        state_home = Path(os.environ.get("OPENCLAW_HOME") or home).expanduser().absolute()
-        configured = os.environ.get("OPENCLAW_STATE_DIR")
-        states = (
-            [Path(configured).expanduser().absolute()]
-            if configured
-            else [state_home / ".openclaw", *sorted(state_home.glob(".openclaw-*"))]
-        )
-        directories = [state / "logs" for state in states]
+        directories = [state / "logs" for state in _openclaw.state_directories()]
         if sys.platform == "darwin":
-            directories.append(home / "Library" / "Logs" / "openclaw")
+            directories.append(Path.home() / "Library" / "Logs" / "openclaw")
 
         logs: dict[Path, AdviceAction] = {}
         for directory in dict.fromkeys(directories):
@@ -470,6 +772,197 @@ class OpenClawGatewayLogsProvider(Provider):
             if is_file:
                 logs[path] = AdviceAction(advice)
         return logs
+
+
+class OpenClawNodeCompileCacheProvider(Provider):
+    name = "openclaw-node-compile-cache"
+    family = "agents"
+    description = "OpenClaw Node compile caches"
+    platforms = ("darwin", "linux")
+    risk = Risk.DANGEROUS
+    details = (
+        "Reports advice-only footprints for the state-directory compile cache and OpenClaw's "
+        "worker cache namespace under the OS temporary directory or NODE_COMPILE_CACHE."
+    )
+
+    def discover(self) -> list[Entry]:
+        paths = _openclaw.node_compile_cache_directories()
+        advice = AdviceAction(
+            "OpenClaw uses these files to cache compiled Node modules. "
+            "Leave cache maintenance to OpenClaw."
+        )
+        entries: list[Entry] = []
+        for path, sizing in zip(paths, size_many(paths), strict=True):
+            entry = _path_entry(
+                self,
+                path,
+                id_=str(path),
+                label="OpenClaw Node compile cache",
+                risk=self.risk,
+                actions=(advice,),
+                reclaimable=False,
+                sizing=sizing,
+            )
+            if entry is not None:
+                entries.append(entry)
+        return entries
+
+
+class OpenClawNpmPluginPackagesProvider(Provider):
+    name = "openclaw-npm-plugin-packages"
+    family = "agents"
+    description = "OpenClaw managed npm plugin packages"
+    platforms = ("darwin", "linux")
+    risk = Risk.DANGEROUS
+    details = (
+        "Sizes OpenClaw's managed npm store, including the legacy shared node_modules "
+        "and current per-plugin projects. Reports one advice-only entry per store."
+    )
+
+    def discover(self) -> list[Entry]:
+        stores = _openclaw.npm_plugin_stores()
+        advice = AdviceAction(
+            "OpenClaw loads installed plugins and their dependencies from this store. "
+            "Leave these files for OpenClaw to manage."
+        )
+        entries: list[Entry] = []
+        # One walk per store covers both layouts and counts shared hard links once.
+        for store, sizing in zip(stores, size_many(stores), strict=True):
+            entry = _path_entry(
+                self,
+                store,
+                id_=str(store),
+                label="OpenClaw npm plugin packages",
+                risk=self.risk,
+                actions=(advice,),
+                reclaimable=False,
+                sizing=sizing,
+            )
+            if entry is not None:
+                entries.append(entry)
+        return entries
+
+
+class OpenClawTranscriptBackupsProvider(Provider):
+    name = "openclaw-transcript-backups"
+    family = "agents"
+    description = "OpenClaw session transcript repair backups"
+    platforms = ("darwin", "linux")
+    risk = Risk.DANGEROUS
+    details = (
+        "Sizes legacy transcript-repair backups in OpenClaw's per-agent sessions "
+        "directories. Reports one advice-only entry per directory."
+    )
+
+    def discover(self) -> list[Entry]:
+        entries: list[Entry] = []
+        for agent in _openclaw.agent_directories():
+            directory = agent / "sessions"
+            if not directory.is_symlink():
+                entry = self._backup_entry(directory)
+                if entry is not None:
+                    entries.append(entry)
+        return entries
+
+    def _backup_entry(self, directory: Path) -> Entry | None:
+        try:
+            paths = sorted(directory.iterdir())
+        except (FileNotFoundError, NotADirectoryError):
+            return None
+        except OSError:
+            self._note_skipped([directory])
+            return None
+
+        files: dict[Path, os.stat_result] = {}
+        skipped: list[Path] = []
+        for path in paths:
+            match = _OPENCLAW_REPAIR_BACKUP.fullmatch(path.name)
+            if match is None or match["session"].endswith(".trajectory"):
+                continue
+            try:
+                info = path.lstat()
+            except OSError:
+                skipped.append(path)
+                continue
+            if stat.S_ISREG(info.st_mode):
+                files[path] = info
+        self._note_skipped(skipped)
+        if not files:
+            return None
+
+        count = len(files)
+        noun = "file" if count == 1 else "files"
+        return _openclaw.history_entry(
+            self.name,
+            directory,
+            files,
+            label=f"OpenClaw transcript repair backups · {count:,} {noun}",
+            advice=(
+                "OpenClaw keeps the original transcript here when it repairs a session. "
+                "These copies can hold conversation history. "
+                "Keep them available for recovery until you have reviewed them."
+            ),
+        )
+
+
+_OPENCODE_LOG_NAME = re.compile(
+    r"opencode(?:-[A-Za-z0-9._-]+)?\.log|dev\.log|[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{6}\.log"
+)
+
+
+class OpenCodeLogsProvider(Provider):
+    name = "opencode-logs"
+    family = "agents"
+    description = "OpenCode diagnostic logs"
+    platforms = ("darwin", "linux")
+    risk = Risk.DANGEROUS
+    details = (
+        "Sizes current and legacy OpenCode diagnostic logs in its XDG data directory "
+        "as advice-only entries."
+    )
+
+    def discover(self) -> list[Entry]:
+        directory = _opencode_data_dir().absolute() / "log"
+        try:
+            if directory.is_symlink():
+                return []
+            paths = sorted(directory.iterdir())
+        except (FileNotFoundError, NotADirectoryError):
+            return []
+        except OSError:
+            self._note_skipped([directory])
+            return []
+
+        advice = AdviceAction(
+            "OpenCode uses these logs for troubleshooting and may still be appending to them. "
+            "Leave log management to OpenCode."
+        )
+        entries: list[Entry] = []
+        skipped: list[Path] = []
+        for path in paths:
+            if _OPENCODE_LOG_NAME.fullmatch(path.name) is None:
+                continue
+            try:
+                info = path.lstat()
+            except OSError:
+                skipped.append(path)
+                continue
+            if not stat.S_ISREG(info.st_mode):
+                continue
+            entry = _path_entry(
+                self,
+                path,
+                id_=str(path),
+                label=f"OpenCode diagnostic log · {path.name}",
+                risk=self.risk,
+                actions=(advice,),
+                reclaimable=False,
+                sizing=size_file_from_stat(path, info),
+            )
+            if entry is not None:
+                entries.append(entry)
+        self._note_skipped(skipped)
+        return entries
 
 
 class NuGetCacheProvider(Provider):

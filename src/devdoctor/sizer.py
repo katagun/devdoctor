@@ -78,6 +78,9 @@ class SizeResult:
     # root could not be read. A directory's own mtime only moves when its direct
     # children change, so it says nothing about files further down.
     newest_mtime: float | None = None
+    # The first Git marker is enough to withhold a recursive deletion. Keep
+    # sizing the tree so advice-only entries still report their footprint.
+    repository: Path | None = None
 
 
 def size_path(root: Path) -> tuple[int, list[Path]]:
@@ -201,7 +204,8 @@ def _records(hardlinks: _Hardlinks) -> tuple[HardlinkRecord, ...]:
     )
 
 
-def _size_file(root: Path, st: os.stat_result) -> SizeResult:
+def size_file_from_stat(root: Path, st: os.stat_result) -> SizeResult:
+    """Size a regular file using metadata already collected by discovery."""
     """A path provider may name a file (a model, a disk image) rather than a directory."""
     hardlinks: _Hardlinks = {}
     allocated = allocated_bytes(st)
@@ -215,7 +219,7 @@ def _size_file(root: Path, st: os.stat_result) -> SizeResult:
 def _size_non_directory(root: Path, st: os.stat_result) -> SizeResult | None:
     """The result for a root that is not a tree to walk, or None when it is one."""
     if stat_mod.S_ISREG(st.st_mode):
-        return _size_file(root, st)
+        return size_file_from_stat(root, st)
     if stat_mod.S_ISLNK(st.st_mode) and not root.is_dir():
         # Deleting this entry unlinks the link and frees nothing; it was not unreadable.
         return SizeResult(0, (), (), newest_mtime=st.st_mtime)
@@ -223,7 +227,6 @@ def _size_non_directory(root: Path, st: os.stat_result) -> SizeResult | None:
 
 
 def _walk(root: Path, exclude: frozenset[FileId] = frozenset()) -> SizeResult:
-    skipped: list[Path] = []
     try:
         root_stat = root.lstat()
     except OSError:
@@ -233,12 +236,36 @@ def _walk(root: Path, exclude: frozenset[FileId] = frozenset()) -> SizeResult:
     if single is not None:
         return single
 
+    return _size_directory(root, root_stat, exclude)
+
+
+def _entry_stat(entry: os.DirEntry[str], skipped: list[Path]) -> os.stat_result | None:
+    try:
+        st = _lstat(entry)
+    except OSError:
+        skipped.append(Path(entry.path))
+        return None
+    if stat_mod.S_ISLNK(st.st_mode):
+        try:
+            # Links to directories are neither entered nor counted as files.
+            if entry.is_dir():
+                return None
+        except OSError:
+            pass
+    return st
+
+
+def _size_directory(
+    root: Path, root_stat: os.stat_result, exclude: frozenset[FileId]
+) -> SizeResult:
+    skipped: list[Path] = []
     # Only a file with more than one name can be met twice, so only those are tracked.
     hardlinks: _Hardlinks = {}
     root_dev = root_stat.st_dev
     newest = root_stat.st_mtime
     total = 0
     apparent = 0
+    repository = None
     # Plain strings and one stat per entry: a Path per file cost a third of the walk.
     pending = [os.fspath(root)]
     while pending:
@@ -248,35 +275,39 @@ def _walk(root: Path, exclude: frozenset[FileId] = frozenset()) -> SizeResult:
         except OSError:
             skipped.append(Path(directory))
             continue
+        has_head = has_objects = has_refs = False
         with listing:
             for entry in listing:
-                try:
-                    # Follows symlinks, as os.walk does: a link to a directory is a
-                    # directory that is never entered, not a file to be counted.
-                    is_dir = entry.is_dir()
-                except OSError:
-                    is_dir = False
-                if is_dir and entry.is_symlink():
+                if entry.name == ".git" and repository is None:
+                    repository = Path(directory)
+                st = _entry_stat(entry, skipped)
+                if st is None or (exclude and (st.st_dev, st.st_ino) in exclude):
                     continue
-                try:
-                    st = _lstat(entry)
-                except OSError:
-                    skipped.append(Path(entry.path))
-                    continue
-                if exclude and (st.st_dev, st.st_ino) in exclude:
-                    continue
-                if is_dir:
+                if stat_mod.S_ISDIR(st.st_mode):
+                    if entry.name == "objects":
+                        has_objects = True
+                    elif entry.name == "refs":
+                        has_refs = True
                     if st.st_dev == root_dev:
                         newest = max(newest, st.st_mtime)
                         pending.append(entry.path)
                     continue
+                if entry.name == "HEAD" and stat_mod.S_ISREG(st.st_mode):
+                    has_head = True
                 newest = max(newest, st.st_mtime)
                 allocated = allocated_bytes(st)
                 if st.st_nlink > 1 and _seen_before(hardlinks, st, allocated, entry.path):
                     continue
                 total += allocated
                 apparent += st.st_size
+        if has_head and has_objects and has_refs and repository is None:
+            repository = Path(directory)
 
     return SizeResult(
-        total, tuple(skipped), _records(hardlinks), apparent_bytes=apparent, newest_mtime=newest
+        total,
+        tuple(skipped),
+        _records(hardlinks),
+        apparent_bytes=apparent,
+        newest_mtime=newest,
+        repository=repository,
     )

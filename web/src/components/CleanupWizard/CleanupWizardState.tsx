@@ -8,6 +8,7 @@ export interface ExecuteProgressEntry {
   status: "pending" | "running" | "ok" | "error" | "skipped";
   freed_bytes: number;
   bytes_verified?: boolean;
+  estimate_unknown?: boolean;
   message?: string;
   consoleLines: string[];
 }
@@ -17,6 +18,7 @@ export interface CleanupResult {
   status: ExecuteProgressEntry["status"];
   freed_bytes: number;
   bytes_verified?: boolean;
+  estimate_unknown?: boolean;
   message?: string;
 }
 
@@ -43,6 +45,8 @@ export interface WizardState {
   // The disk released under half of what was deleted: a local snapshot is
   // probably holding the blocks. The rule lives on the server, shared with the CLI.
   freeSpaceLagged: boolean;
+  cancelled?: boolean;
+  refreshedFootprints?: ReadonlyMap<string, number | null | "not-listed">;
   error: string | null;
 }
 

@@ -9,6 +9,138 @@ See [RELEASING.md](RELEASING.md) for the release process.
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-13
+
+### Added
+
+- Find large duplicate files on demand with `devdoctor duplicates` or
+  **Disk → Duplicate files**. Review matching paths and repeated bytes
+  without choosing a copy to delete. (#90)
+- The Snapshots page highlights caches that repeatedly shrink and refill, even when
+  their final footprint is unchanged. Open a cache to inspect it on Disk.
+- `openclaw-sessions` reports transcript and trajectory files by age, with
+  separate sizes for session indexes and agent databases. All entries are
+  advice only. DevDoctor reads file metadata and leaves retention to OpenClaw.
+- The Snapshots page shows which providers grew most over the last three to
+  seven snapshots on the same machine. Open a provider to check its current files.
+
+## [0.7.1] - 2026-12-12
+
+### Fixed
+
+- A scan that finishes after cleanup can no longer save outdated results to
+  automatic snapshots or delay the next snapshot. A new scan after cleanup
+  starts fresh even while the previous scan is finishing. (#158)
+- Recursive path cleanup checks for Git repositories during the scan and
+  again after confirmation. A blocked target protects the whole entry.
+- Workload plans count each memory target once, exclude browser inspection
+  from savings and account for any shortfall in the operating system reserve.
+- Memory labels process termination explicitly and refuses old Inspect requests.
+- Unverified uv cache locations are advice only, including when uv is missing.
+- Git worktree cleanup checks for ignored local data at scan time and again
+  before removal. Recognized dependency and cache directories remain eligible.
+- Scans account for hard links in linear time by retaining the allocation for
+  each inode during reconciliation.
+
+## [0.7.0] - 2026-12-12
+
+### Added
+
+Seven advice-only disk coverage providers report managed storage without
+offering cleanup.
+
+- **Codex** reports app-server daemon packages without following the current symlink
+  ([#221](https://github.com/katagun/devdoctor/pull/221)) and sizes the macOS
+  browser partition's verified `Cache_Data` path
+  ([#226](https://github.com/katagun/devdoctor/pull/226)).
+- **OpenClaw** reports both the legacy and current managed npm plugin stores
+  ([#222](https://github.com/katagun/devdoctor/pull/222)) and both the
+  state-directory and worker Node compile caches
+  ([#225](https://github.com/katagun/devdoctor/pull/225)).
+- **Grok Build** reports versioned CLI binaries once across launcher aliases
+  ([#223](https://github.com/katagun/devdoctor/pull/223)), the separate
+  unpacked runtime ([#224](https://github.com/katagun/devdoctor/pull/224)),
+  and bundled skills ([#227](https://github.com/katagun/devdoctor/pull/227)).
+
+### Fixed
+
+- Generic project dependency cleanup skips OpenClaw's managed npm plugin
+  stores, including when an OpenClaw state override is inside a project scan
+  root. ([#222](https://github.com/katagun/devdoctor/pull/222))
+
+## [0.6.0] - 2026-12-05
+
+### Added
+
+- **Portable DevDoctor skill.** Claude Code, Codex, OpenCode, and Pi can
+  diagnose disk-space problems using a concise, redacted report.
+  ([#217](https://github.com/katagun/devdoctor/pull/217))
+- **Local cleanup review links.** Agents can open suggested entries in
+  DevDoctor. The user reviews the scope and confirms cleanup in the
+  local UI. ([#218](https://github.com/katagun/devdoctor/pull/218))
+- **Task disk comparisons.** Capture a baseline and compare the same
+  workspace and selected Git worktrees after a task. The report shows
+  shared cache growth separately.
+  ([#219](https://github.com/katagun/devdoctor/pull/219))
+- **OpenCode diagnostic logs.** The scan reports these logs as advice only
+  on macOS and Linux and honors `XDG_DATA_HOME`.
+  ([#210](https://github.com/katagun/devdoctor/pull/210))
+
+### Fixed
+
+- Web cleanup refreshes only affected providers, so partially pruned caches
+  show their remaining footprint. The cleanup summary shows **Unknown**
+  for unavailable reclaim estimates and reports measured free-space changes
+  separately. ([#211](https://github.com/katagun/devdoctor/pull/211))
+- Read-only OpenCode session counts support both `session` and `session_v2`
+  databases. ([#209](https://github.com/katagun/devdoctor/pull/209))
+
+## [0.5.0] - 2026-12-04
+
+### Added
+
+- **OpenClaw transcript repair backups.** The scan reports legacy repair
+  copies as one advice-only footprint per agent's sessions directory.
+  ([#206](https://github.com/katagun/devdoctor/pull/206))
+- **Codex runtime state.** The scan reports `state_5.sqlite` and its WAL
+  and SHM sidecars as one advice-only footprint, following Codex's
+  SQLite path settings. ([#205](https://github.com/katagun/devdoctor/pull/205))
+- **exo event logs.** The scan reports the event-log directory as one
+  advice-only footprint and follows exo's macOS and Linux data paths.
+  ([#204](https://github.com/katagun/devdoctor/pull/204))
+
+## [0.4.0] - 2026-12-04
+
+### Added
+
+- **Coverage details on the Disk page.** An on-demand, read-only scan lists
+  the largest unclassified directories and shows skipped or unreadable paths
+  separately. ([#202](https://github.com/katagun/devdoctor/pull/202))
+- **View advice.** Advice-only Disk rows open their full guidance directly and
+  stay out of cleanup selection. ([#201](https://github.com/katagun/devdoctor/pull/201))
+
+### Fixed
+
+- Expanded rows below the Disk page's size cutoff now count toward cleanup
+  selection. ([#200](https://github.com/katagun/devdoctor/pull/200))
+- Web cleanup clears the saved Dashboard summary. An overlapping scan
+  cannot restore the stale summary. ([#200](https://github.com/katagun/devdoctor/pull/200))
+- Fresh web installs work with newer FastAPI and OpenTelemetry versions.
+  The app explicitly disables FastAPI's native telemetry.
+
+## [0.3.0] - 2026-12-04
+
+### Added
+
+- **More Codex desktop storage coverage on macOS.** Scans size component
+  downloads, installed Chromium components, and certificate revocation data as
+  advice only and offer cleanup for `Cache` and `Code Cache` under
+  `~/Library/Caches/Codex/Default`. Codex rebuilt both in an isolated profile.
+  ([#83](https://github.com/katagun/devdoctor/issues/83))
+- **Codex desktop update staging on macOS.** Scans report the Sparkle
+  installation footprint as advice only and point to **Check for Updates** in
+  the Codex app menu. ([#83](https://github.com/katagun/devdoctor/issues/83))
+
 ## [0.2.0] - 2026-12-02
 
 ### Added
@@ -62,8 +194,8 @@ See [RELEASING.md](RELEASING.md) for the release process.
 - **Starting a web cleanup re-checks only what you selected.** Before a job
   starts, the server confirms each selected entry against the disk. It used to
   re-run the entry's whole provider, so one `node_modules` folder re-sized all
-  267 on the reference machine (about 58 s). Providers still find their
-  candidates on disk as before, but measure only the selected ones.
+  267 on the reference machine (about 58 s). Providers with selective discovery
+  measure only the chosen candidates. Other providers filter their full results.
 - **A wedged Docker daemon no longer hangs the scan.** `docker system df` blocks
   for as long as the daemon does; each Docker query is now bounded at 60 s and
   reports a diagnostic instead. (#92)
@@ -517,6 +649,13 @@ See [RELEASING.md](RELEASING.md) for the release process.
 - **Supply-chain hardening** — third-party GitHub Actions are pinned to commit
   SHAs, and CodeQL plus Dependabot keep code and dependencies under watch.
 
-[Unreleased]: https://github.com/katagun/devdoctor/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/katagun/devdoctor/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/katagun/devdoctor/releases/tag/v0.8.0
+[0.7.1]: https://github.com/katagun/devdoctor/releases/tag/v0.7.1
+[0.7.0]: https://github.com/katagun/devdoctor/releases/tag/v0.7.0
+[0.6.0]: https://github.com/katagun/devdoctor/releases/tag/v0.6.0
+[0.5.0]: https://github.com/katagun/devdoctor/releases/tag/v0.5.0
+[0.4.0]: https://github.com/katagun/devdoctor/releases/tag/v0.4.0
+[0.3.0]: https://github.com/katagun/devdoctor/releases/tag/v0.3.0
 [0.2.0]: https://github.com/katagun/devdoctor/releases/tag/v0.2.0
 [0.1.0]: https://github.com/katagun/devdoctor/releases/tag/v0.1.0
