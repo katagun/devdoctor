@@ -9,6 +9,11 @@ See [RELEASING.md](RELEASING.md) for the release process.
 
 ## [Unreleased]
 
+### Added
+
+- The Snapshots page shows which providers grew most over the last three to
+  seven snapshots on the same machine. Open a provider to check its current files.
+
 ## [0.7.1] - 2026-12-12
 
 ### Fixed
