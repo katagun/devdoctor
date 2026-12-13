@@ -410,7 +410,12 @@ devdoctor serve --port 8731 --no-browser
   step by step: the GUI form of `clean --execute`.
 - **History** — past cleanup runs, shared with the CLI's `history` log.
 - **Snapshots** — capture and diff disk states, shared with the CLI's
-  `snapshot` / `diff` store.
+  `snapshot` / `diff` store. With no snapshot selected, **Storage growth**
+  shows up to five providers with the largest net increases in disk footprint.
+  It uses the latest three to seven snapshots from the same host and platform,
+  including only providers with a positive measured size in each. The count
+  shows how often the size increased between scans. Open a provider to inspect
+  it on Disk. Reading the trends uses saved data and starts no scan.
 - **Settings** — app preferences (also `GET` / `PATCH /api/settings`).
 
 ## API (all under `/api`, loopback only)

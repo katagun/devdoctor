@@ -25,7 +25,7 @@ devdoctor serve --port 8731 --no-browser</code></pre>
 <li><b>Memory</b> — RAM pressure and top live consumers by RSS. <b>Terminate</b> shows the process name and PID. Confirming sends SIGTERM and may lose unsaved work. The workload planner counts each target once and keeps memory in reserve for the operating system. Inspecting a browser contributes no estimated savings.</li>
 <li><b>Cleanup wizard</b> — the plan, per-entry prompts, and live output, step by step: the GUI form of <code>clean --execute</code>.</li>
 <li><b>History</b> — past cleanup runs, shared with the CLI's <code>history</code> log.</li>
-<li><b>Snapshots</b> — capture and diff disk states, shared with <code>snapshot</code> / <code>diff</code>.</li>
+<li><b>Snapshots</b> — capture and diff disk states, shared with <code>snapshot</code> / <code>diff</code>. With no snapshot selected, <b>Storage growth</b> shows up to five providers with the largest net increases in disk footprint. It uses the latest three to seven snapshots from the same host and platform, including only providers with a positive measured size in each. The count shows how often the size increased between scans. Open a provider to inspect it on Disk. Reading the trends uses saved data and starts no scan.</li>
 <li><b>Settings</b> — app preferences (also <code>GET</code> / <code>PATCH /api/settings</code>).</li>
 </ul>
 

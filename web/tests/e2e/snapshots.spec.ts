@@ -27,3 +27,30 @@ test("a full scan writes an auto-snapshot and a filtered scan writes none (#103)
   await page.goto("/disk/history");
   await expect(page.getByRole("heading").first()).toBeVisible();
 });
+
+test("growth uses saved footprints and opens the provider on Disk", async ({ page }) => {
+  const history = [3, 2, 1].map((day) => ({
+    name: `day-${day}.json`,
+    scanned_at: `2026-12-0${day}T10:00:00Z`,
+    kind: "auto",
+    hostname: "fixture",
+    platform: "darwin",
+    total_bytes: day * 1024,
+    per_provider: [
+      { name: PROJECT_PROVIDER, entries: 1, bytes: 42, footprint_bytes: day * 1024 },
+    ],
+  }));
+  await page.route("**/api/snapshots", (route) => route.fulfill({ json: history }));
+  const scans: string[] = [];
+  page.on("request", (request) => {
+    if (/\/api\/(disk\/)?scan(\?|$)/.test(request.url())) scans.push(request.url());
+  });
+  await page.goto("/disk/snapshots");
+  const growth = page.getByRole("region", { name: "Storage growth" });
+  await expect(growth.getByText("+2.0K")).toBeVisible();
+  await expect(growth.getByText("2 of 2")).toBeVisible();
+  expect(scans).toEqual([]);
+  await growth.getByRole("link", { name: PROJECT_PROVIDER }).click();
+  await expect(page).toHaveURL(`/disk?provider=${PROJECT_PROVIDER}`);
+  await expect(page.getByText(`${PROJECT_NAME}/node_modules`)).toBeVisible();
+});
