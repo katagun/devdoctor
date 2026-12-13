@@ -194,6 +194,7 @@ def test_xcode_discover_selected_is_discover_narrowed_to_the_selection(
     for ids in (
         frozenset(),
         frozenset({str(paths[0])}),
+        frozenset({str(paths[1]), "/nope"}),
         frozenset(str(p) for p in paths),
         frozenset({"/nope"}),
     ):
@@ -243,3 +244,29 @@ def test_android_sdk_images_use_sdkmanager_but_avds_are_advice_only(
     )
     assert by_path[avd].risk == Risk.DANGEROUS
     assert isinstance(by_path[avd].actions[0], AdviceAction)
+
+
+def test_xcode_selection_uses_simulator_id_and_only_lists_devices(tmp_path, monkeypatch):
+    paths = _xcode_home(tmp_path, monkeypatch)
+    udid = "ABCD1234-ABCD-1234-ABCD-123456789ABC"
+    data = tmp_path / "simulator" / "data"
+    _payload(data / "file")
+    devices = [
+        {"udid": udid, "isAvailable": False, "dataPath": str(data), "name": "Phone"},
+        {"udid": "active", "isAvailable": True, "dataPath": str(data)},
+    ]
+    listing = ("xcrun", "simctl", "list", "devices", "unavailable", "-j")
+    shell = FakeShell(
+        which_table={"xcrun": "/usr/bin/xcrun"},
+        responses={listing: ShellResult(0, json.dumps({"devices": {"ios": devices}}), "")},
+    )
+    provider = XcodeProvider(shell)
+    full = provider.discover()
+    assert len(full) == len(paths) + 1
+    [device] = provider.discover_selected(frozenset({f"simulator:{udid}", "simulator:active"}))
+    assert device in full
+    assert device.path == data
+    assert device.risk is Risk.RECLAIMABLE
+    assert device.actions == (CommandAction(("xcrun", "simctl", "delete", udid)),)
+    assert provider.discover_selected(frozenset({str(data)})) == []
+    assert shell.calls == [listing] * 3

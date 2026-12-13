@@ -4,8 +4,12 @@ from __future__ import annotations
 
 import os
 import stat
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from pathlib import Path
+
+from devdoctor.providers.base import _stat_kwargs
+from devdoctor.sizer import allocated_bytes
+from devdoctor.types import AdviceAction, DiskUsage, Entry, HardlinkRecord, Risk
 
 
 def state_directories() -> list[Path]:
@@ -47,3 +51,55 @@ def _distinct_directories(paths: Iterable[Path]) -> tuple[Path, ...]:
         if stat.S_ISDIR(mode):
             roots[Path(os.path.realpath(path))] = None
     return tuple(root for root in roots if not any(parent in roots for parent in root.parents))
+
+
+def agent_directories() -> Iterator[Path]:
+    """Use each profile once. Never follow a link inside the agents tree."""
+    seen: set[str] = set()
+    for state in state_directories():
+        agents = state / "agents"
+        if agents.is_symlink() or not agents.is_dir():
+            continue
+        real = os.path.realpath(agents)
+        if real in seen:
+            continue
+        seen.add(real)
+        for agent in sorted(agents.glob("*")):
+            if not agent.is_symlink() and agent.is_dir():
+                yield agent
+
+
+def history_entry(
+    provider: str,
+    path: Path,
+    files: dict[Path, os.stat_result],
+    *,
+    label: str,
+    advice: str,
+    bucket: str | None = None,
+) -> Entry:
+    """Only claim the regular files measured, including hard-linked names."""
+    allocations = {(st.st_dev, st.st_ino): allocated_bytes(st) for st in files.values()}
+    hardlinks = tuple(
+        HardlinkRecord(
+            st.st_dev, st.st_ino, allocations[st.st_dev, st.st_ino], st.st_nlink, (str(file),)
+        )
+        for file, st in files.items()
+        if st.st_nlink > 1
+    )
+    size = sum(allocations.values())
+    return Entry(
+        provider=provider,
+        id=str(path) if bucket is None else f"{path}:{bucket}",
+        path=path,
+        label=label,
+        size_bytes=size,
+        mtime=max(st.st_mtime for st in files.values()),
+        risk=Risk.DANGEROUS,
+        recipe=[],
+        usage=DiskUsage(size, None),
+        actions=(AdviceAction(advice),),
+        hardlinks=hardlinks,
+        coverage_paths=tuple(files),
+        **_stat_kwargs(path),
+    )

@@ -351,7 +351,7 @@ def test_transcript_backups_follow_state_and_profile_overrides(tmp_path, monkeyp
     }
 
 
-def test_coverage_excludes_repair_backups_without_hiding_session_history(tmp_path, monkeypatch):
+def test_coverage_counts_backups_and_history_once_without_hiding_other_files(tmp_path, monkeypatch):
     home = tmp_path / "home"
     paths_yaml = tmp_path / "paths.yaml"
     paths_yaml.write_text("[]\n")
@@ -361,13 +361,19 @@ def test_coverage_excludes_repair_backups_without_hiding_session_history(tmp_pat
     _file(sessions / "test_run.jsonl")
     _file(sessions / "sessions.json")
     _file(sessions / "test_run.trajectory.jsonl")
+    _file(sessions / "unrelated.txt")
 
     result = CliRunner().invoke(build_cli(FakeShell()), ["scan", "--coverage", "--json"])
 
     assert result.exit_code == 0, result.output
     report = json.loads(result.output)
-    assert report["entries"][0]["label"] == "OpenClaw transcript repair backups · 1 file"
-    assert report["coverage"]["classified_bytes"] == 1000
+    assert sorted((e["provider"], e["size_bytes"]) for e in report["entries"]) == [
+        ("openclaw-sessions", 1000),
+        ("openclaw-sessions", 2000),
+        ("openclaw-transcript-backups", 1000),
+    ]
+    assert "test_run" not in result.output
+    assert report["coverage"]["classified_bytes"] == 4000
     assert report["coverage"]["unclassified"] == [
-        {"path": str(sessions.resolve()), "bytes": 3000, "files_only": False}
+        {"path": str(sessions.resolve()), "bytes": 1000, "files_only": False}
     ]

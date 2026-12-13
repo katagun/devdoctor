@@ -2,6 +2,7 @@ from pathlib import Path
 
 import pytest
 
+from devdoctor.providers.base import Provider
 from devdoctor.registry import DuplicateProviderError, load_providers
 from tests.conftest import FakeShell
 
@@ -105,3 +106,15 @@ def test_malformed_yaml_raises_with_clear_message(tmp_path: Path, monkeypatch):
     monkeypatch.setenv("DEVDOCTOR_PATHS_YAML", str(yaml_file))
     with pytest.raises(ValueError, match="risk"):
         load_providers(FakeShell())
+
+
+def test_specialized_selection_cannot_bypass_more_specific_discovery():
+    """Subclasses post-processing full results must handle selected results too."""
+    for provider in load_providers(FakeShell()):
+        cls = type(provider)
+        if cls.discover_selected is Provider.discover_selected:
+            continue  # The default calls self.discover() directly.
+        mro = cls.mro()
+        full = next(base for base in mro if "discover" in vars(base))
+        selected = next(base for base in mro if "discover_selected" in vars(base))
+        assert mro.index(selected) <= mro.index(full), provider.name

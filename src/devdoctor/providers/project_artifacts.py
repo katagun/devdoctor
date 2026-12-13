@@ -18,7 +18,7 @@ from devdoctor.providers._walk import (
     PRUNE_DIR_NAMES,
     DepthBudget,
 )
-from devdoctor.providers.base import Provider, _stat_kwargs
+from devdoctor.providers.base import Provider, _stat_kwargs, guard_deletions
 from devdoctor.sizer import FileId, SizeResult, size_many
 from devdoctor.types import AdviceAction, DeletePathAction, DiskUsage, Entry, Risk
 from devdoctor.units import human_bytes
@@ -260,7 +260,7 @@ def _sized_entry(provider: Provider, candidate: _Candidate, sizing: SizeResult) 
         return None
     mtime = sizing.newest_mtime
     reclaimable = size if isinstance(action, DeletePathAction) else None
-    return Entry(
+    entry = Entry(
         provider=provider.name,
         id=str(artifact),
         path=artifact,
@@ -274,6 +274,7 @@ def _sized_entry(provider: Provider, candidate: _Candidate, sizing: SizeResult) 
         hardlinks=sizing.hardlinks,
         **_stat_kwargs(artifact),
     )
+    return guard_deletions(entry, sizing)
 
 
 class NodeModulesProvider(Provider):
@@ -404,17 +405,20 @@ class TerraformProvider(CargoTargetsProvider):
             parts = [p for p in (entry.path / name for name in _TERRAFORM_PARTS) if _is_real_dir(p)]
             if not parts:
                 continue
+            if entry.risk is Risk.DANGEROUS:
+                out.append(entry)
+                continue
             reclaimable = 0
-            for sizing in size_many(parts):
+            sizings = size_many(parts)
+            for sizing in sizings:
                 self._note_skipped(list(sizing.skipped_paths))
                 reclaimable += sizing.allocated_bytes
-            out.append(
-                dataclasses.replace(
-                    entry,
-                    usage=DiskUsage(entry.footprint_bytes, reclaimable),
-                    actions=tuple(DeletePathAction(part) for part in parts),
-                )
+            updated = dataclasses.replace(
+                entry,
+                usage=DiskUsage(entry.footprint_bytes, reclaimable),
+                actions=tuple(DeletePathAction(part) for part in parts),
             )
+            out.append(guard_deletions(updated, *sizings))
         return out
 
     def _note_duplicate_plugins(self, dot_terraform_dirs: list[Path]) -> None:

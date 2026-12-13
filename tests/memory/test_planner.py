@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, datetime
 
+from devdoctor.memory.advisor import advise
 from devdoctor.memory.planner import plan_workload
 from devdoctor.memory.types import (
     MemoryAction,
@@ -103,7 +105,7 @@ def test_plan_selects_lowest_risk_actions_until_deficit_is_covered() -> None:
     ]
 
     plan = plan_workload(
-        _report(available_bytes=2 * 1024**3),
+        _report(available_bytes=3 * 1024**3),
         _workload(required_bytes=4 * 1024**3),
         suggestions,
         safety_margin_bytes=1 * 1024**3,
@@ -112,3 +114,61 @@ def test_plan_selects_lowest_risk_actions_until_deficit_is_covered() -> None:
     assert plan.fits_now is False
     assert plan.actions[0].action_id == "stop-docker"
     assert plan.remaining_deficit_bytes == 0
+
+
+def test_browser_inspection_does_not_claim_all_open_tabs_as_savings():
+    report = _report(3 * 1024**3)
+    plan = plan_workload(report, _workload(1024**3), advise(report))
+    assert plan.actions == []
+    assert plan.planned_reclaim_bytes == 0
+    assert plan.remaining_deficit_bytes == plan.deficit_bytes > 0
+
+
+def test_electron_apps_and_individual_process_are_counted_once():
+    gib = 1024**3
+    report = _report(3 * gib)
+    editor = replace(
+        report.consumers[0], id="pid:42", pid=42, kind="electron", name="Editor", rss_bytes=3 * gib
+    )
+    report = replace(report, consumers=[editor])
+    suggestions = advise(report)
+    assert {s.id for s in suggestions} == {"electron-memory", "large-process:pid:42"}
+
+    plan = plan_workload(report, _workload(5 * gib), suggestions)
+
+    assert [a.action_id for a in plan.actions] == ["quit-electron-apps"]
+    assert plan.planned_reclaim_bytes == 3 * gib
+    assert plan.remaining_deficit_bytes == plan.deficit_bytes - 3 * gib > 0
+
+
+def test_duplicate_targets_use_the_lower_risk_option_and_preserve_unknown_estimates():
+    report = _report(1024**3)
+    suggestion = advise(report)[-1]
+    known = MemoryAction("quit", "quit_app", "Quit", "pid:42", 600, "reclaimable")
+    duplicate = replace(known, id="terminate", kind="terminate_process", risk="dangerous")
+    unknown = replace(known, id="other", target_id="pid:43", estimated_bytes=None)
+    plan = plan_workload(
+        report,
+        _workload(1024**3),
+        [
+            replace(suggestion, actions=[duplicate, unknown, known], estimated_bytes=999),
+        ],
+    )
+    assert [a.action_id for a in plan.actions] == ["quit", "other"]
+    assert plan.actions[-1].estimated_bytes is None
+    assert plan.planned_reclaim_bytes == 600
+
+
+def test_a_plan_must_restore_the_os_reserve_and_safety_margin():
+    gib = 1024**3
+    report = _report(2 * gib)
+    docker = replace(report.consumers[0], kind="docker", rss_bytes=4 * gib)
+    report = replace(report, consumers=[docker])
+    plan = plan_workload(report, _workload(4 * gib), advise(report), safety_margin_bytes=gib)
+    assert plan.usable_bytes == 0
+    assert plan.planned_reclaim_bytes == 4 * gib
+    assert (
+        plan.remaining_deficit_bytes
+        == plan.os_reserve_bytes + gib - report.system.available_bytes
+        > 0
+    )

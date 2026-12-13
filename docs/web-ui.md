@@ -7,7 +7,7 @@ machine: the server binds loopback and serves the SPA plus a JSON API.
 
 ```bash
 # Install the GitHub release wheel with the web extra
-uv tool install 'devdoctor[web] @ https://github.com/katagun/devdoctor/releases/download/v0.6.0/devdoctor-0.6.0-py3-none-any.whl'
+uv tool install 'devdoctor[web] @ https://github.com/katagun/devdoctor/releases/download/v0.8.0/devdoctor-0.8.0-py3-none-any.whl'
 
 # Launch (opens a browser tab at a random free port)
 devdoctor serve
@@ -30,13 +30,30 @@ devdoctor serve --port 8731 --no-browser
   providers and see the largest unclassified directories in your home folder.
   The report shows skipped or unreadable paths separately, with a count and
   up to ten examples.
-- **Memory** — RAM pressure state plus top live consumers by real RSS, with
-  safe fixes (quit the app, stop the container) instead of raw `kill`.
+  Choose **Duplicate files** and then **Find duplicates** to compare files
+  of 50 MB or more in personal and project folders. The search reads matching-size
+  files locally. Repeated bytes count copies beyond one per group. Actual savings
+  depend on shared storage. No files are selected for cleanup.
+- **Memory** — RAM pressure and top live consumers by RSS. **Terminate** shows
+  the process name and PID. Confirming sends SIGTERM and may lose unsaved work.
+  The workload planner counts each target once and keeps memory in reserve
+  for the operating system. Inspecting a browser contributes no estimated savings.
 - **Cleanup wizard** — the plan, per-entry prompts, and live output,
   step by step: the GUI form of `clean --execute`.
 - **History** — past cleanup runs, shared with the CLI's `history` log.
 - **Snapshots** — capture and diff disk states, shared with the CLI's
-  `snapshot` / `diff` store.
+  `snapshot` / `diff` store. With no snapshot selected, **Storage growth**
+  shows up to five providers with the largest net increases in disk footprint.
+  It uses the latest three to seven snapshots from the same host and platform,
+  including only providers with a positive measured size in each. The count
+  shows how often the size increased between scans. Open a provider to inspect
+  it on Disk. Reading the trends uses saved data and starts no scan.
+  **Recurring caches** lists up to five caches that shrank and refilled
+  at least twice within the same window, ranked by the last qualifying rise.
+  Each drop and rise must reach 1 MiB and the rise must recover at least
+  half the drop. A zero or missing measurement excludes the provider because
+  an incomplete scan can look like an empty cache. The trend alone cannot
+  tell whether cleanup caused the drop.
 - **Settings** — app preferences (also `GET` / `PATCH /api/settings`).
 
 ## API (all under `/api`, loopback only)
@@ -45,6 +62,7 @@ Disk:
 
 - `GET /api/health` — liveness probe (the desktop shell waits on this).
 - `GET /api/scan` and `GET /api/disk/scan` — run a scan, JSON report.
+- `GET /api/disk/duplicates` — on-demand, read-only duplicate search.
 - `GET /api/disk/coverage` — unclassified directories and skipped-path details.
 - `GET /api/scan/progress` — server-sent events: per-provider progress.
 - `GET /api/providers` — registered providers and availability.

@@ -254,3 +254,44 @@ def test_project_index_still_bounds_unmarked_depth(
     _payload(buried / "node_modules" / "pkg" / "index.js")
 
     assert NodeModulesProvider(FakeShell()).discover() == []
+
+
+@pytest.mark.parametrize("marker", ["directory", "pointer", "bare", "root"])
+def test_git_data_is_advice_even_for_safe_artifacts(tmp_path, monkeypatch, marker):
+    monkeypatch.setenv("DEVDOCTOR_PROJECT_ROOTS", str(tmp_path))
+    project = tmp_path / "project"
+    _payload(project / "tox.ini")
+    artifact = project / ".tox"
+    repo = artifact if marker == "root" else artifact / "py312" / "src"
+    _payload(repo / "local.py")
+    if marker == "bare":
+        _payload(repo / "HEAD")
+        (repo / "refs").mkdir()
+        (repo / "objects").mkdir()
+    elif marker == "pointer":
+        (repo / ".git").write_text("gitdir: /elsewhere")
+    else:
+        (repo / ".git").mkdir()
+
+    provider = ToxNoxProvider(FakeShell())
+    [entry] = provider.discover()
+    [selected] = provider.discover_selected(frozenset({entry.id}))
+    for result in (entry, selected):
+        assert result.risk is Risk.DANGEROUS
+        assert result.footprint_bytes >= 64
+        assert result.reclaimable_bytes is None
+        assert result.recipe == []
+        [action] = result.actions
+        assert isinstance(action, AdviceAction)
+        assert str(repo) in action.message
+
+
+def test_links_to_repositories_are_not_followed(tmp_path, monkeypatch):
+    monkeypatch.setenv("DEVDOCTOR_PROJECT_ROOTS", str(tmp_path))
+    project = tmp_path / "project"
+    _payload(project / "tox.ini")
+    _payload(project / ".git" / "HEAD")
+    _payload(project / ".nox" / "marker")
+    (project / ".nox" / "link").symlink_to(project, target_is_directory=True)
+    [entry] = ToxNoxProvider(FakeShell()).discover()
+    assert entry.actions == (DeletePathAction(project / ".nox"),)

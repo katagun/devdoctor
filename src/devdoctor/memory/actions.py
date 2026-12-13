@@ -66,7 +66,12 @@ def execute_memory_action(
         return _stop_docker(shell, action_id=action_id)
     if action_id == "stop-llm-runtime" and target_id == "llm":
         return _stop_llm_runtime(shell, action_id=action_id)
-    if kind in {"quit_app", "terminate_process"} and target_id.startswith("pid:"):
+    # Older clients can replay an "Inspect" action that was typed as termination.
+    if (
+        kind == "terminate_process"
+        and target_id.startswith("pid:")
+        and action_id == f"terminate:{target_id}"
+    ):
         return _terminate_pid(
             shell, action_id=action_id, target_id=target_id, expected_name=expected_name
         )
@@ -166,25 +171,23 @@ def _terminate_pid(
     # PID-reuse guard: the pid came from a scan the UI may have held for a
     # while. Between scan and click the OS can recycle it onto an unrelated
     # process, so re-read the current command and refuse if it no longer
-    # matches what the user was shown. Skipped only when the caller gave no
-    # name to check against (e.g. an older client).
-    if expected_name:
-        current = _current_process_name(shell, pid)
-        if current is None:
-            return MemoryActionResult(
-                action_id=action_id,
-                status="error",
-                message=f"pid {pid} is no longer running — re-scan before terminating",
-            )
-        if not _names_match(expected_name, current):
-            return MemoryActionResult(
-                action_id=action_id,
-                status="error",
-                message=(
-                    f"pid {pid} now belongs to {current!r}, not {expected_name!r} — "
-                    "re-scan before terminating"
-                ),
-            )
+    # matches what the user was shown.
+    current = _current_process_name(shell, pid)
+    if current is None:
+        return MemoryActionResult(
+            action_id=action_id,
+            status="error",
+            message=f"pid {pid} is no longer running — re-scan before terminating",
+        )
+    if not _names_match(expected_name, current):
+        return MemoryActionResult(
+            action_id=action_id,
+            status="error",
+            message=(
+                f"pid {pid} now belongs to {current!r}, not {expected_name!r} — "
+                "re-scan before terminating"
+            ),
+        )
     result = shell.run(["kill", "-TERM", str(pid)], check=False, timeout=10)
     return _shell_result(action_id, result.returncode, f"sent TERM to pid {pid}")
 

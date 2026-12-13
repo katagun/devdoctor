@@ -44,7 +44,7 @@ class ScanStarted:
 
 @dataclass(frozen=True)
 class ProviderStarted:
-    """Emitted from the worker thread when a provider's discover() begins."""
+    """Emitted from the worker thread when a provider starts discovery."""
 
     name: str
 
@@ -128,28 +128,25 @@ class _ProviderResult:
 
 def _reconcile_shared_usage(entries: list[Entry]) -> list[Entry]:
     """Annotate hard-linked allocations after deterministic result assembly."""
+    # Retain the first observed allocation per inode. Looking it up by rescanning
+    # every member's records makes a large package store quadratic.
     by_inode: dict[
         tuple[int, int],
-        dict[int, tuple[int, set[str]]],
+        tuple[int, dict[int, tuple[int, set[str]]]],
     ] = {}
     for index, entry in enumerate(entries):
         for record in entry.hardlinks:
-            members = by_inode.setdefault(record.key, {})
+            _, members = by_inode.setdefault(record.key, (record.allocated_bytes, {}))
             current = members.get(index)
-            paths = set(record.paths)
             if current is None:
-                members[index] = (record.link_count, paths)
+                members[index] = (record.link_count, set(record.paths))
             else:
-                members[index] = (max(current[0], record.link_count), current[1] | paths)
+                link_count, paths = current
+                paths.update(record.paths)
+                members[index] = (max(link_count, record.link_count), paths)
 
     shared_by_entry = [0] * len(entries)
-    for key, members in by_inode.items():
-        records = [
-            record for index in members for record in entries[index].hardlinks if record.key == key
-        ]
-        if not records:
-            continue
-        allocated = records[0].allocated_bytes
+    for allocated, members in by_inode.values():
         for index, (link_count, paths) in members.items():
             if len(paths) < link_count:
                 shared_by_entry[index] += allocated
@@ -243,8 +240,8 @@ def scan(
 ) -> Report:
     """Run every available provider the filters name, collect entries, filter, sort.
 
-    Providers' discover() calls run concurrently in a bounded thread pool —
-    they are I/O-bound (filesystem walks and subprocesses), so overlapping the
+    Providers run concurrently in a bounded thread pool. Discovery is
+    I/O-bound (filesystem walks and subprocesses), so overlapping the
     blocking waits is a real speedup on machines with large model/Docker caches.
     Results are re-assembled in the original provider order after the parallel
     phase, so the output is byte-for-byte identical to a serial scan: `entries`
@@ -268,8 +265,10 @@ def scan(
     callback is logged and ignored (spec §3).
 
     ``selection`` holds the namespaced ids a web cleanup selected: each provider
-    builds only its share of them (``discover_selected``), and a provider with
-    none is not run.
+    returns its share via ``discover_selected``, and a provider with none is not run.
+    Providers without a selective implementation filter a full discovery.
+    A selection always disables containment and coverage. Hiding a selected
+    child would lose its id, and partial totals cannot describe disk coverage.
     """
     started_at = datetime.now(UTC)
     # Freeze the set (and order) of available providers up front; availability
@@ -314,7 +313,7 @@ def scan(
             per_provider.append(result.timing)
 
     entries = _reconcile_shared_usage(entries)
-    if contain:
+    if contain and selection is None:
         # Totals are whole-scan totals: full containment, whatever the view shows (§6.3).
         per_provider = _recompute_provider_totals(
             per_provider, contain_worktree_contents(entries, ScanFilters())
@@ -343,7 +342,7 @@ def scan(
         diagnostics=diagnostics,
     )
 
-    if filters.is_unfiltered:
+    if filters.is_unfiltered and selection is None:
         # One short `df` call. The list of what is missing costs a walk and is opt-in (#81).
         report.coverage = coverage.summarise(entries, Path.home())
     else:

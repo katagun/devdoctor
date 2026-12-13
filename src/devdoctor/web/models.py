@@ -172,6 +172,7 @@ class MemoryActionInfo(BaseModel):
     ]
     label: str
     target_id: str
+    process_name: str | None = None
     estimated_bytes: int | None
     risk: Literal["safe", "reclaimable", "dangerous"]
 
@@ -187,6 +188,7 @@ class MemoryActionExecuteRequest(BaseModel):
         "terminate_process",
     ]
     target_id: str
+    process_name: str | None = None
     label: str | None = None
     estimated_bytes: int | None = Field(default=None, ge=0)
     risk: Literal["safe", "reclaimable", "dangerous"] | None = None

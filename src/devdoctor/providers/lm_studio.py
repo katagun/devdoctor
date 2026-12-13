@@ -7,7 +7,7 @@ from typing import Any
 
 import yaml
 
-from devdoctor.providers.base import Provider, _stat_kwargs
+from devdoctor.providers.base import Provider, _stat_kwargs, guard_deletions
 from devdoctor.sizer import size_path_detailed
 from devdoctor.types import DeletePathAction, DiskUsage, Entry, HardlinkRecord, Risk
 
@@ -85,22 +85,21 @@ def _scan_legacy(root: Path, provider: LMStudioProvider) -> list[Entry]:
                 continue
             mid = f"{pub_dir.name}/{model_dir.name}"
             mtime = sizing.newest_mtime
-            entries.append(
-                Entry(
-                    provider=provider_name,
-                    id=mid,
-                    path=model_dir,
-                    label=mid,
-                    size_bytes=size,
-                    mtime=mtime,
-                    risk=risk,
-                    recipe=[f"rm -rf {shlex.quote(str(model_dir))}"],
-                    usage=DiskUsage(size, size),
-                    actions=(DeletePathAction(model_dir),),
-                    hardlinks=sizing.hardlinks,
-                    **_stat_kwargs(model_dir),
-                )
+            entry = Entry(
+                provider=provider_name,
+                id=mid,
+                path=model_dir,
+                label=mid,
+                size_bytes=size,
+                mtime=mtime,
+                risk=risk,
+                recipe=[f"rm -rf {shlex.quote(str(model_dir))}"],
+                usage=DiskUsage(size, size),
+                actions=(DeletePathAction(model_dir),),
+                hardlinks=sizing.hardlinks,
+                **_stat_kwargs(model_dir),
             )
+            entries.append(guard_deletions(entry, sizing))
     return entries
 
 
@@ -116,6 +115,7 @@ def _scan_hub(root: Path, provider: LMStudioProvider) -> list[Entry]:
                 continue
 
             hf_repos = _repos_from_manifest(manifest)
+            hf_sizings = []
             hf_paths: list[Path] = []
             hf_mtimes: list[float | None] = []
             hf_size = 0
@@ -128,6 +128,7 @@ def _scan_hub(root: Path, provider: LMStudioProvider) -> list[Entry]:
                     hf_size += sizing.allocated_bytes
                     hardlinks.extend(sizing.hardlinks)
                     hf_paths.append(candidate)
+                    hf_sizings.append(sizing)
                     hf_mtimes.append(sizing.newest_mtime)
 
             manifest_sizing = size_path_detailed(model_dir)
@@ -149,22 +150,21 @@ def _scan_hub(root: Path, provider: LMStudioProvider) -> list[Entry]:
             for hp in hf_paths:
                 recipe.append(f"rm -rf {shlex.quote(str(hp))}")
 
-            entries.append(
-                Entry(
-                    provider=provider_name,
-                    id=f"hub:{mid}",
-                    path=model_dir,
-                    label=mid,
-                    size_bytes=total,
-                    mtime=mtime,
-                    risk=risk,
-                    recipe=recipe,
-                    usage=DiskUsage(total, total),
-                    actions=tuple(DeletePathAction(path) for path in (model_dir, *hf_paths)),
-                    hardlinks=tuple(hardlinks),
-                    **_stat_kwargs(model_dir),
-                )
+            entry = Entry(
+                provider=provider_name,
+                id=f"hub:{mid}",
+                path=model_dir,
+                label=mid,
+                size_bytes=total,
+                mtime=mtime,
+                risk=risk,
+                recipe=recipe,
+                usage=DiskUsage(total, total),
+                actions=tuple(DeletePathAction(path) for path in (model_dir, *hf_paths)),
+                hardlinks=tuple(hardlinks),
+                **_stat_kwargs(model_dir),
             )
+            entries.append(guard_deletions(entry, manifest_sizing, *hf_sizings))
     return entries
 
 

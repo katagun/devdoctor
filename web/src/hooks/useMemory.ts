@@ -46,6 +46,7 @@ export interface MemoryAction {
   kind: MemoryActionKind;
   label: string;
   target_id: string;
+  process_name?: string | null;
   estimated_bytes: number | null;
   risk: MemoryActionRisk;
 }
@@ -54,6 +55,7 @@ export interface MemoryActionExecuteRequest {
   id: string;
   kind: MemoryActionKind;
   target_id: string;
+  process_name?: string | null;
   label?: string | null;
   estimated_bytes?: number | null;
   risk?: MemoryActionRisk | null;
