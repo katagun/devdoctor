@@ -9,6 +9,8 @@ See [RELEASING.md](RELEASING.md) for the release process.
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-12
+
 ### Fixed
 
 - A scan that finishes after cleanup can no longer save outdated results to
@@ -632,7 +634,8 @@ offering cleanup.
 - **Supply-chain hardening** — third-party GitHub Actions are pinned to commit
   SHAs, and CodeQL plus Dependabot keep code and dependencies under watch.
 
-[Unreleased]: https://github.com/katagun/devdoctor/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/katagun/devdoctor/compare/v0.7.1...HEAD
+[0.7.1]: https://github.com/katagun/devdoctor/releases/tag/v0.7.1
 [0.7.0]: https://github.com/katagun/devdoctor/releases/tag/v0.7.0
 [0.6.0]: https://github.com/katagun/devdoctor/releases/tag/v0.6.0
 [0.5.0]: https://github.com/katagun/devdoctor/releases/tag/v0.5.0
