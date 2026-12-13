@@ -56,6 +56,16 @@ def test_simulator_probe_ignores_invalid_data(tmp_path, monkeypatch):
     assert len(provider.diagnostics) == 2
 
 
+def test_missing_android_sdk(tmp_path, monkeypatch):
+    # Hosted Linux runners preinstall the SDK and export both paths.
+    monkeypatch.setenv("HOME", str(tmp_path))
+    for name in ("ANDROID_HOME", "ANDROID_SDK_ROOT", "ANDROID_AVD_HOME"):
+        monkeypatch.delenv(name, raising=False)
+    provider = mobile.AndroidSdkProvider(FakeShell())
+    assert provider._sdk_root() is None
+    assert provider.discover() == []
+
+
 def test_empty_android_sdk(tmp_path, monkeypatch):
     monkeypatch.setenv("ANDROID_SDK_ROOT", str(tmp_path))
     monkeypatch.setenv("ANDROID_AVD_HOME", str(tmp_path))
