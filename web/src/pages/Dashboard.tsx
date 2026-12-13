@@ -6,12 +6,9 @@ import { colorForMosaicTone, MosaicTreemap } from "@/components/MosaicTreemap";
 import { ResourceLabel } from "@/components/ResourceLabel";
 import { useDiskDashboardSummary } from "@/hooks/useDashboard";
 import { useMemory, useMemoryProviders } from "@/hooks/useMemory";
-import { useProviders } from "@/hooks/useProviders";
-import { useScan } from "@/hooks/useScan";
+import { useDiskScan } from "@/hooks/useDiskScan";
 import { useScanProgress } from "@/hooks/useScanProgress";
 import { useSelectedMemoryProviders } from "@/hooks/useSelectedMemoryProviders";
-import { useSelectedProviders } from "@/hooks/useSelectedProviders";
-import { cadenceMs, useSettings } from "@/hooks/useSettings";
 import {
   buildDiskMosaicItems,
   buildMemoryMosaicItems,
@@ -23,35 +20,13 @@ import {
   type MosaicTone,
 } from "@/lib/dashboard";
 import { humanBytes, timeAgo } from "@/lib/format";
-import { diskProviderParam, diskScanReady, memoryProviderIds } from "@/lib/providerFilters";
+import { memoryProviderIds } from "@/lib/providerFilters";
 import { DISK_LABEL, DISK_TITLE, MEMORY_LABEL, MEMORY_TITLE } from "@/lib/resourceLabels";
 import { formatScanProgress } from "@/lib/scanProgress";
 
 export default function Dashboard() {
-  const { settings } = useSettings();
-  const staleTime = cadenceMs(settings.cadence);
-  const manualOnly = settings.cadence === "manual";
-
-  const diskProviders = useProviders();
-  const selectedDiskProviders = useSelectedProviders();
-  const diskProvider = useMemo(
-    () => diskProviderParam(diskProviders.data, selectedDiskProviders.disabled),
-    [diskProviders.data, selectedDiskProviders.disabled],
-  );
-  const diskSummary = useDiskDashboardSummary(diskProvider);
-  const diskScanReadyNow = diskScanReady(
-    diskProviders.data,
-    selectedDiskProviders.disabled,
-    diskProviders.isError,
-  );
-  // Same options as the Disk page, so the two share one scan (#104).
-  const disk = useScan({
-    provider: diskProvider,
-    staleTime,
-    refetchOnMount: !manualOnly,
-    snapshotMinIntervalMs: staleTime,
-    enabled: diskScanReadyNow,
-  });
+  const { scan: disk, provider, ready: diskScanReadyNow } = useDiskScan();
+  const diskSummary = useDiskDashboardSummary(provider);
   const diskLoading = diskPanelLoading(disk.isLoading || !diskScanReadyNow, diskSummary.data);
   // Only the loading state shows progress, so only it opens the stream.
   const diskProgress = useScanProgress(diskLoading);

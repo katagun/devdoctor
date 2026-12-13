@@ -59,6 +59,7 @@ class MemoryAction:
     target_id: str
     estimated_bytes: int | None
     risk: MemoryActionRisk
+    process_name: str | None = None
 
 
 @dataclass(frozen=True)

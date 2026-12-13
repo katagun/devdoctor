@@ -13,7 +13,9 @@ class ScanCoalescer[T]:
     A request for a key whose scan is running waits for that scan and gets its
     result instead of starting another: two scans of the same filters share the
     sizer's walk workers and slow each other about 5x. Requests arrive on worker
-    threads, hence the lock.
+    threads, hence the lock. Waiters have no independent timeout. A hung
+    leader blocks its key until it returns or the server restarts. Other keys
+    (including a new generation after cleanup) can still run.
     """
 
     def __init__(self) -> None:

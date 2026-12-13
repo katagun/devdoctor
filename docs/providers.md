@@ -10,11 +10,15 @@ Risk levels: **safe** (regenerable caches — delete freely),
 Mixed providers carry entries at more than one level; the per-entry label
 always wins.
 
+For recursive path deletions, a Git repository or an unreadable directory
+in any target makes the entire entry advice only. For example, a checkout
+in Cargo’s Git cache also protects the registry files grouped with it.
+
 ## Built-in providers
 
 | Provider | Covers | Risk |
 |---|---|---|
-| `uv-cache`, `pip-cache`, `poetry-cache` | Python package download caches (`uv-cache` asks `uv cache dir` where the cache is, and forces past the lock a parent `uv run` holds) | safe |
+| `uv-cache`, `pip-cache`, `poetry-cache` | Python package download caches. If `uv cache dir` cannot identify the cache, its fallback location is advice only. Under `uv run`, cleanup uses `--force` to bypass the parent lock. | safe / dangerous (unverified uv cache) |
 | `npm-cache`, `pnpm-store`, `bun-cache` | JS package-manager stores | safe |
 | `yarn-cache` | Yarn cache (project-local Zero-Install caches are dangerous advice instead) | safe / dangerous |
 | `cargo-dependency-cache` | Cargo registry archives, sources, git checkouts | reclaimable |
@@ -50,7 +54,7 @@ always wins.
 | `grok-build-bundled-skills` | Grok Build's `$GROK_HOME/bundled/skills` directory on macOS and Linux, sized for advice only | dangerous |
 | `codex-runtimes-cache`, `exo-models` | Codex CLI downloaded runtimes, exo model weights | reclaimable |
 | `exo-event-log` | exo's `event_log` directory on macOS and Linux, sized as one advice-only entry | dangerous |
-| `git-worktrees` | Linked worktrees whose branches are fully integrated (anything else: advice) | reclaimable |
+| `git-worktrees` | Clean, integrated worktrees without nested repositories or protected ignored data. See the [safety model](safety-model.md). | reclaimable / dangerous (advice only) |
 | `time-machine-local-snapshots` (macOS only) | Local snapshots; one all-but-newest bundle plus per-snapshot entries | reclaimable |
 | `node-project-dependencies` | `node_modules` under common code roots | reclaimable |
 | `cargo-targets` | Cargo workspace `target/` build dirs | reclaimable |
@@ -66,6 +70,7 @@ always wins.
 | `openclaw-gateway-logs` | Gateway service logs, dated structured logs, and numbered archives in known OpenClaw log directories. Advice only. | dangerous |
 | `openclaw-node-compile-cache` | OpenClaw's state-directory and namespaced Node compile caches on macOS and Linux, sized for advice only | dangerous |
 | `openclaw-npm-plugin-packages` | OpenClaw's managed npm plugin packages and dependencies on macOS and Linux, sized for advice only | dangerous |
+| `openclaw-sessions` | Transcript and trajectory files by age, legacy session indexes and agent databases. Advice only. | dangerous |
 | `openclaw-transcript-backups` | OpenClaw's legacy transcript-repair backups, one advice-only entry per agent's sessions directory | dangerous |
 | `opencode-sessions` | OpenCode's session database with read-only age counts from the legacy `session` or newer `session_v2` table | dangerous |
 | `opencode-logs` | OpenCode diagnostic logs, sized for advice only on macOS and Linux | dangerous |
@@ -163,6 +168,20 @@ directory. One advice-only entry per store includes the legacy shared
 Files shared by hard links within a store are counted once. Generic project
 dependency cleanup skips the managed stores because OpenClaw loads plugins from
 them. [OpenClaw plugin dependency resolution](https://docs.openclaw.ai/plugins/dependency-resolution)
+
+Run `devdoctor scan --provider openclaw-sessions --json` for a metadata-only
+inventory under `OPENCLAW_STATE_DIR` or the standard `.openclaw` and
+`.openclaw-*` profiles under `OPENCLAW_HOME` or your home directory. Within
+each agent's `sessions/` directory, the newest modification time among
+a transcript, its reset or deleted archives, and adjacent trajectory and
+pointer files determines their age group. DevDoctor never follows pointers.
+It measures `sessions.json` and `agent/openclaw-agent.sqlite` separately,
+including the database's WAL and SHM files. Database sizes can include
+other agent state. No age group offers deletion. File age cannot show
+whether a session is active. Use `openclaw sessions cleanup --dry-run` in
+the matching profile to preview OpenClaw's own retention decisions.
+See [OpenClaw session storage](https://docs.openclaw.ai/concepts/session)
+and [session maintenance](https://docs.openclaw.ai/cli/sessions).
 
 Run `devdoctor scan --provider openclaw-transcript-backups --json` to measure
 files named `<session>.jsonl.bak-<pid>-<timestamp>` in the standard

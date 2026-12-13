@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from devdoctor.memory.types import (
+    MemoryAction,
     MemoryActionRisk,
     MemoryPlan,
     MemoryPlanAction,
@@ -39,17 +40,30 @@ def plan_workload(
     margin = _DEFAULT_SAFETY_MARGIN_BYTES if safety_margin_bytes is None else safety_margin_bytes
     reserve = os_reserve_bytes(report.system.total_bytes)
     usable = max(0, report.system.available_bytes - reserve - margin)
-    deficit = max(0, workload.required_bytes - usable)
-    actions = _rank_actions(suggestions)
+    # If available memory is already below the reserve, the plan must restore
+    # that shortfall too. Clamping usable bytes is only for display.
+    deficit = max(0, workload.required_bytes + reserve + margin - report.system.available_bytes)
     selected: list[MemoryPlanAction] = []
     reclaimed = 0
-    if deficit > 0:
-        for action in actions:
-            selected.append(action)
-            if action.estimated_bytes is not None:
-                reclaimed += action.estimated_bytes
-            if reclaimed >= deficit:
-                break
+    covered: set[str] = set()
+    for suggestion, action in _rank_actions(suggestions):
+        if reclaimed >= deficit:
+            break
+        targets = _targets(report, action)
+        if not covered.isdisjoint(targets):
+            continue
+        covered.update(targets)
+        selected.append(
+            MemoryPlanAction(
+                suggestion_id=suggestion.id,
+                action_id=action.id,
+                label=action.label,
+                estimated_bytes=action.estimated_bytes,
+                risk=action.risk,
+                confidence=suggestion.confidence,
+            )
+        )
+        reclaimed += action.estimated_bytes or 0
     remaining = max(0, deficit - reclaimed)
     return MemoryPlan(
         workload=workload,
@@ -66,29 +80,31 @@ def plan_workload(
     )
 
 
-def _rank_actions(suggestions: list[MemorySuggestion]) -> list[MemoryPlanAction]:
-    actions: list[MemoryPlanAction] = []
-    for suggestion in suggestions:
-        for action in suggestion.actions:
-            estimate = action.estimated_bytes
-            if estimate is None:
-                estimate = suggestion.estimated_bytes
-            actions.append(
-                MemoryPlanAction(
-                    suggestion_id=suggestion.id,
-                    action_id=action.id,
-                    label=action.label,
-                    estimated_bytes=estimate,
-                    risk=action.risk,
-                    confidence=suggestion.confidence,
-                )
-            )
+def _targets(report: MemoryReport, action: MemoryAction) -> set[str]:
+    """A group action and a separate termination can cover the same process."""
+    targets = {action.target_id}
+    kind = {"electron-apps": "electron", "docker": "docker", "llm": "llm"}.get(action.target_id)
+    if kind is not None:
+        targets.update(c.id for c in report.consumers if c.kind == kind)
+    return targets
+
+
+def _rank_actions(
+    suggestions: list[MemorySuggestion],
+) -> list[tuple[MemorySuggestion, MemoryAction]]:
+    # A suggestion's RSS is context. Only an action can estimate its own savings.
+    actions = [
+        (suggestion, action)
+        for suggestion in suggestions
+        for action in suggestion.actions
+        if action.kind != "inspect_browser"
+    ]
     actions.sort(
-        key=lambda action: (
-            _RISK_ORDER[action.risk],
-            _CONFIDENCE_ORDER[action.confidence],
-            -(action.estimated_bytes or 0),
-            action.label,
+        key=lambda item: (
+            _RISK_ORDER[item[1].risk],
+            _CONFIDENCE_ORDER[item[0].confidence],
+            -(item[1].estimated_bytes or 0),
+            item[1].label,
         )
     )
     return actions

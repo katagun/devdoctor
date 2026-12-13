@@ -9,10 +9,9 @@ from pathlib import Path
 
 from devdoctor.providers import _openclaw
 from devdoctor.providers.agent_sessions import _opencode_data_dir
-from devdoctor.providers.base import Provider, _stat_kwargs
+from devdoctor.providers.base import Provider, _stat_kwargs, guard_deletions
 from devdoctor.sizer import (
     SizeResult,
-    allocated_bytes,
     size_file_from_stat,
     size_many,
     size_path_detailed,
@@ -58,7 +57,7 @@ def _path_entry(
         return None
     mtime = sizing.newest_mtime
     estimate = sizing.allocated_bytes if reclaimable is True else None
-    return Entry(
+    entry = Entry(
         provider=provider.name,
         id=id_,
         path=path,
@@ -72,6 +71,7 @@ def _path_entry(
         hardlinks=sizing.hardlinks,
         **_stat_kwargs(path),
     )
+    return guard_deletions(entry, sizing)
 
 
 def running_under_uv() -> bool:
@@ -101,17 +101,36 @@ class UvCacheProvider(Provider):
     platforms = ("darwin", "linux")
     risk = Risk.SAFE
     details = (
-        "Asks uv cache dir for the active cache and clears it with uv cache clean. When "
-        "devdoctor itself runs under uv run or uvx, that parent process holds the cache "
-        "lock until devdoctor exits and a plain uv cache clean would wait for it forever, "
-        "so the cleanup passes --force; the running environment keeps its own copies of "
-        "its packages, so this is safe. Without uv on PATH the directory is deleted."
+        "Uses uv cache dir to identify the active cache and uv cache clean to clear it. "
+        "Under uv run or uvx, --force bypasses the parent process's lock. If uv cannot "
+        "identify the cache, the fallback location is advice only."
     )
 
     def discover(self) -> list[Entry]:
-        uv_available = self._shell.which("uv") is not None
-        path = self._cache_dir(uv_available)
-        if uv_available:
+        path = None
+        if self._shell.which("uv") is not None:
+            result = self._probe(["uv", "cache", "dir"])
+            if result.returncode == 0:
+                path = _path_from_output(result.stdout)
+        if path is None or not path.is_absolute():
+            # A configured directory can contain unrelated data. Never recursively
+            # delete it or run a command against a different, unverified cache.
+            fallback = _default_uv_cache_dir()
+            entry = _path_entry(
+                self,
+                fallback,
+                id_=str(fallback),
+                label=str(fallback),
+                risk=Risk.DANGEROUS,
+                actions=(
+                    AdviceAction(
+                        "Could not verify this location with uv cache dir. Check the active "
+                        "cache with uv before clearing it."
+                    ),
+                ),
+                reclaimable=False,
+            )
+        else:
             argv = ["uv", "cache", "clean"]
             if running_under_uv():
                 argv.append("--force")
@@ -119,27 +138,16 @@ class UvCacheProvider(Provider):
                     "uv-cache: devdoctor is running under uv run or uvx, which holds the uv "
                     "cache lock until it exits; cleanup passes --force to get past it (#127)"
                 )
-            actions: tuple[CleanupAction, ...] = (CommandAction(tuple(argv)),)
-        else:
-            actions = (DeletePathAction(path),)
-        entry = _path_entry(
-            self,
-            path,
-            id_=str(path),
-            label=str(path),
-            risk=self.risk,
-            actions=actions,
-            reclaimable=True,
-        )
+            entry = _path_entry(
+                self,
+                path,
+                id_=str(path),
+                label=str(path),
+                risk=self.risk,
+                actions=(CommandAction(tuple(argv)),),
+                reclaimable=True,
+            )
         return [entry] if entry is not None else []
-
-    def _cache_dir(self, uv_available: bool) -> Path:
-        if uv_available:
-            result = self._probe(["uv", "cache", "dir"])
-            path = _path_from_output(result.stdout) if result.returncode == 0 else None
-            if path is not None:
-                return path
-        return _default_uv_cache_dir()
 
 
 class PnpmStoreProvider(Provider):
@@ -333,30 +341,29 @@ class CargoCacheProvider(Provider):
         total = 0
         hardlinks: list[HardlinkRecord] = []
         skipped: list[Path] = []
-        for path in existing:
-            sizing = size_path_detailed(path)
+        sizings = size_many(existing)
+        for sizing in sizings:
             total += sizing.allocated_bytes
             hardlinks.extend(sizing.hardlinks)
             skipped.extend(sizing.skipped_paths)
         self._note_skipped(skipped)
         if total <= 0:
             return []
-        return [
-            Entry(
-                provider=self.name,
-                id=str(home),
-                path=home,
-                label=str(home),
-                size_bytes=total,
-                mtime=None,
-                risk=self.risk,
-                recipe=[],
-                usage=DiskUsage(total, total),
-                actions=tuple(DeletePathAction(path) for path in existing),
-                hardlinks=tuple(hardlinks),
-                **_stat_kwargs(home),
-            )
-        ]
+        entry = Entry(
+            provider=self.name,
+            id=str(home),
+            path=home,
+            label=str(home),
+            size_bytes=total,
+            mtime=None,
+            risk=self.risk,
+            recipe=[],
+            usage=DiskUsage(total, total),
+            actions=tuple(DeletePathAction(path) for path in existing),
+            hardlinks=tuple(hardlinks),
+            **_stat_kwargs(home),
+        )
+        return [guard_deletions(entry, *sizings)]
 
 
 class CodexAppServerDaemonPackagesProvider(Provider):
@@ -849,18 +856,9 @@ class OpenClawTranscriptBackupsProvider(Provider):
 
     def discover(self) -> list[Entry]:
         entries: list[Entry] = []
-        seen_directories: set[str] = set()
-        for state in _openclaw.state_directories():
-            agents = state / "agents"
-            if agents.is_symlink():
-                continue
-            for directory in sorted(agents.glob("*/sessions")):
-                if directory.parent.is_symlink() or directory.is_symlink():
-                    continue
-                real_directory = os.path.realpath(directory)
-                if real_directory in seen_directories:
-                    continue
-                seen_directories.add(real_directory)
+        for agent in _openclaw.agent_directories():
+            directory = agent / "sessions"
+            if not directory.is_symlink():
                 entry = self._backup_entry(directory)
                 if entry is not None:
                     entries.append(entry)
@@ -892,37 +890,18 @@ class OpenClawTranscriptBackupsProvider(Provider):
         if not files:
             return None
 
-        allocations = {(st.st_dev, st.st_ino): allocated_bytes(st) for st in files.values()}
-        hardlinks = tuple(
-            HardlinkRecord(
-                st.st_dev, st.st_ino, allocations[st.st_dev, st.st_ino], st.st_nlink, (str(path),)
-            )
-            for path, st in files.items()
-            if st.st_nlink > 1
-        )
-        size = sum(allocations.values())
         count = len(files)
         noun = "file" if count == 1 else "files"
-        return Entry(
-            provider=self.name,
-            id=str(directory),
-            path=directory,
+        return _openclaw.history_entry(
+            self.name,
+            directory,
+            files,
             label=f"OpenClaw transcript repair backups · {count:,} {noun}",
-            size_bytes=size,
-            mtime=max(st.st_mtime for st in files.values()),
-            risk=self.risk,
-            recipe=[],
-            usage=DiskUsage(size, None),
-            actions=(
-                AdviceAction(
-                    "OpenClaw keeps the original transcript here when it repairs a session. "
-                    "These copies can hold conversation history. "
-                    "Keep them available for recovery until you have reviewed them."
-                ),
+            advice=(
+                "OpenClaw keeps the original transcript here when it repairs a session. "
+                "These copies can hold conversation history. "
+                "Keep them available for recovery until you have reviewed them."
             ),
-            hardlinks=hardlinks,
-            coverage_paths=tuple(files),
-            **_stat_kwargs(directory),
         )
 
 

@@ -5,7 +5,7 @@ import re
 import shlex
 from pathlib import Path
 
-from devdoctor.providers.base import Provider, _stat_kwargs
+from devdoctor.providers.base import Provider, _stat_kwargs, guard_deletions
 from devdoctor.sizer import size_path_detailed
 from devdoctor.types import CommandAction, DeletePathAction, DiskUsage, Entry, Risk
 
@@ -89,22 +89,21 @@ class OllamaProvider(Provider):
         sizing = size_path_detailed(models)
         total = sizing.allocated_bytes
         self._note_skipped(list(sizing.skipped_paths))
-        return [
-            Entry(
-                provider=self.name,
-                id=str(models),
-                path=models,
-                label=str(models),
-                size_bytes=total,
-                mtime=None,
-                risk=self.risk,
-                recipe=[f"rm -rf {shlex.quote(str(models))}"],
-                usage=DiskUsage(total, total),
-                actions=(DeletePathAction(models),),
-                hardlinks=sizing.hardlinks,
-                **_stat_kwargs(models),
-            )
-        ]
+        entry = Entry(
+            provider=self.name,
+            id=str(models),
+            path=models,
+            label=str(models),
+            size_bytes=total,
+            mtime=None,
+            risk=self.risk,
+            recipe=[f"rm -rf {shlex.quote(str(models))}"],
+            usage=DiskUsage(total, total),
+            actions=(DeletePathAction(models),),
+            hardlinks=sizing.hardlinks,
+            **_stat_kwargs(models),
+        )
+        return [guard_deletions(entry, sizing)]
 
 
 def _models_dir() -> Path:

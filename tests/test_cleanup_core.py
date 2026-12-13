@@ -335,7 +335,12 @@ def test_a_worktree_is_verified_immediately_before_its_removal():
 
     _run_cleanup(report, dict.fromkeys(_ids(report), "y"), {}, steps=steps)
 
-    assert steps == [("verify", owner.id), ("execute", owner.id), ("execute", outside.id)]
+    assert steps == [
+        ("verify", owner.id),
+        ("execute", owner.id),
+        ("verify", outside.id),
+        ("execute", outside.id),
+    ]
 
 
 def test_a_worktree_that_changed_is_skipped_and_its_contents_run():
@@ -376,13 +381,16 @@ def test_a_worktree_that_could_not_be_re_checked_is_skipped_with_its_own_message
     )
 
 
-def test_declined_worktrees_and_other_entries_are_never_verified():
+def test_only_approved_recursive_deletions_are_verified_when_worktree_declined():
     report, inside, owner, outside = _worktree_report()
     steps: list[tuple[str, str]] = []
 
     _run_cleanup(report, {inside.id: "y", owner.id: "n", outside.id: "y"}, {}, steps=steps)
 
-    assert [step for step in steps if step[0] == "verify"] == []
+    assert [step for step in steps if step[0] == "verify"] == [
+        ("verify", inside.id),
+        ("verify", outside.id),
+    ]
 
 
 def test_preview_never_verifies():

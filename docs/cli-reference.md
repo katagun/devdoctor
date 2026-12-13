@@ -69,6 +69,28 @@ above the footprint for a sparse VM disk image, and never reclaimable),
 recipe script), `actions` (typed cleanup actions), plus file metadata
 (`uid`, `gid`, `mode`, `owner`, `group`, `perms`) and `mtime`.
 
+## `devdoctor duplicates` — review identical files
+
+```bash
+devdoctor duplicates
+devdoctor duplicates --min-size 100M --json
+```
+
+The default minimum is 50 MB (50,000,000 bytes). The search checks Desktop,
+Documents, Downloads, Movies, Music, Pictures, Videos and common project
+folders such as `~/projects`, `~/code` and `~/github`. It skips hidden paths,
+symlinks, app and media libraries, common cache directories, build output
+and `node_modules`. It reads file contents locally only for equal-size
+candidates, compares full SHA-256 hashes and counts hard-linked names once.
+Files that change during comparison, have no allocated storage or cannot be
+read are skipped.
+
+Each JSON group contains `paths`, `size_bytes` per copy and `repeated_bytes`
+for copies beyond one. Shared storage can reduce actual savings. The report
+also includes total repeated bytes, the minimum size, files hashed, skipped
+count and `dangerous` risk. Results are for manual review only. They never
+enter snapshots, scan totals or cleanup plans.
+
 ## `devdoctor clean` — preview by default, act with `--execute`
 
 ```bash

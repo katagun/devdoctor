@@ -259,6 +259,36 @@ def worktree_belongs_to(git: GitRunner, worktree: Path, common_dir: Path) -> boo
     )
 
 
+# Only whole, ignored directories of known dependencies and generated caches
+# are exempt. A file or symlink with the same name has no trailing slash.
+_DISPOSABLE_IGNORED_DIRS = frozenset(
+    {"node_modules", "__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache"}
+)
+
+
+def has_ignored_data(git: GitRunner, worktree: Path) -> bool:
+    """Check for untracked files that normal git status deliberately omits."""
+    result = git.run(
+        worktree,
+        [
+            "ls-files",
+            "-z",
+            "--others",
+            "--ignored",
+            "--exclude-standard",
+            "--directory",
+            "--no-empty-directory",
+        ],
+    )
+    if not result.ok:
+        raise GitQueryError.from_result(result)
+    return any(
+        not path.endswith("/") or Path(path).name not in _DISPOSABLE_IGNORED_DIRS
+        for path in result.stdout.split("\0")
+        if path
+    )
+
+
 def worktree_status(git: GitRunner, worktree: Path) -> StatusCounts:
     result = git.run(worktree, ["status", "--porcelain", "--untracked-files=normal"])
     if not result.ok:

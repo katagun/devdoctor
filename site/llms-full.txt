@@ -243,6 +243,28 @@ above the footprint for a sparse VM disk image, and never reclaimable),
 recipe script), `actions` (typed cleanup actions), plus file metadata
 (`uid`, `gid`, `mode`, `owner`, `group`, `perms`) and `mtime`.
 
+## `devdoctor duplicates` — review identical files
+
+```bash
+devdoctor duplicates
+devdoctor duplicates --min-size 100M --json
+```
+
+The default minimum is 50 MB (50,000,000 bytes). The search checks Desktop,
+Documents, Downloads, Movies, Music, Pictures, Videos and common project
+folders such as `~/projects`, `~/code` and `~/github`. It skips hidden paths,
+symlinks, app and media libraries, common cache directories, build output
+and `node_modules`. It reads file contents locally only for equal-size
+candidates, compares full SHA-256 hashes and counts hard-linked names once.
+Files that change during comparison, have no allocated storage or cannot be
+read are skipped.
+
+Each JSON group contains `paths`, `size_bytes` per copy and `repeated_bytes`
+for copies beyond one. Shared storage can reduce actual savings. The report
+also includes total repeated bytes, the minimum size, files hashed, skipped
+count and `dangerous` risk. Results are for manual review only. They never
+enter snapshots, scan totals or cleanup plans.
+
 ## `devdoctor clean` — preview by default, act with `--execute`
 
 ```bash
@@ -379,7 +401,7 @@ machine: the server binds loopback and serves the SPA plus a JSON API.
 
 ```bash
 # Install the GitHub release wheel with the web extra
-uv tool install 'devdoctor[web] @ https://github.com/katagun/devdoctor/releases/download/v0.6.0/devdoctor-0.6.0-py3-none-any.whl'
+uv tool install 'devdoctor[web] @ https://github.com/katagun/devdoctor/releases/download/v0.8.0/devdoctor-0.8.0-py3-none-any.whl'
 
 # Launch (opens a browser tab at a random free port)
 devdoctor serve
@@ -402,13 +424,30 @@ devdoctor serve --port 8731 --no-browser
   providers and see the largest unclassified directories in your home folder.
   The report shows skipped or unreadable paths separately, with a count and
   up to ten examples.
-- **Memory** — RAM pressure state plus top live consumers by real RSS, with
-  safe fixes (quit the app, stop the container) instead of raw `kill`.
+  Choose **Duplicate files** and then **Find duplicates** to compare files
+  of 50 MB or more in personal and project folders. The search reads matching-size
+  files locally. Repeated bytes count copies beyond one per group. Actual savings
+  depend on shared storage. No files are selected for cleanup.
+- **Memory** — RAM pressure and top live consumers by RSS. **Terminate** shows
+  the process name and PID. Confirming sends SIGTERM and may lose unsaved work.
+  The workload planner counts each target once and keeps memory in reserve
+  for the operating system. Inspecting a browser contributes no estimated savings.
 - **Cleanup wizard** — the plan, per-entry prompts, and live output,
   step by step: the GUI form of `clean --execute`.
 - **History** — past cleanup runs, shared with the CLI's `history` log.
 - **Snapshots** — capture and diff disk states, shared with the CLI's
-  `snapshot` / `diff` store.
+  `snapshot` / `diff` store. With no snapshot selected, **Storage growth**
+  shows up to five providers with the largest net increases in disk footprint.
+  It uses the latest three to seven snapshots from the same host and platform,
+  including only providers with a positive measured size in each. The count
+  shows how often the size increased between scans. Open a provider to inspect
+  it on Disk. Reading the trends uses saved data and starts no scan.
+  **Recurring caches** lists up to five caches that shrank and refilled
+  at least twice within the same window, ranked by the last qualifying rise.
+  Each drop and rise must reach 1 MiB and the rise must recover at least
+  half the drop. A zero or missing measurement excludes the provider because
+  an incomplete scan can look like an empty cache. The trend alone cannot
+  tell whether cleanup caused the drop.
 - **Settings** — app preferences (also `GET` / `PATCH /api/settings`).
 
 ## API (all under `/api`, loopback only)
@@ -417,6 +456,7 @@ Disk:
 
 - `GET /api/health` — liveness probe (the desktop shell waits on this).
 - `GET /api/scan` and `GET /api/disk/scan` — run a scan, JSON report.
+- `GET /api/disk/duplicates` — on-demand, read-only duplicate search.
 - `GET /api/disk/coverage` — unclassified directories and skipped-path details.
 - `GET /api/scan/progress` — server-sent events: per-provider progress.
 - `GET /api/providers` — registered providers and availability.
@@ -475,11 +515,15 @@ Risk levels: **safe** (regenerable caches — delete freely),
 Mixed providers carry entries at more than one level; the per-entry label
 always wins.
 
+For recursive path deletions, a Git repository or an unreadable directory
+in any target makes the entire entry advice only. For example, a checkout
+in Cargo’s Git cache also protects the registry files grouped with it.
+
 ## Built-in providers
 
 | Provider | Covers | Risk |
 |---|---|---|
-| `uv-cache`, `pip-cache`, `poetry-cache` | Python package download caches (`uv-cache` asks `uv cache dir` where the cache is, and forces past the lock a parent `uv run` holds) | safe |
+| `uv-cache`, `pip-cache`, `poetry-cache` | Python package download caches. If `uv cache dir` cannot identify the cache, its fallback location is advice only. Under `uv run`, cleanup uses `--force` to bypass the parent lock. | safe / dangerous (unverified uv cache) |
 | `npm-cache`, `pnpm-store`, `bun-cache` | JS package-manager stores | safe |
 | `yarn-cache` | Yarn cache (project-local Zero-Install caches are dangerous advice instead) | safe / dangerous |
 | `cargo-dependency-cache` | Cargo registry archives, sources, git checkouts | reclaimable |
@@ -515,7 +559,7 @@ always wins.
 | `grok-build-bundled-skills` | Grok Build's `$GROK_HOME/bundled/skills` directory on macOS and Linux, sized for advice only | dangerous |
 | `codex-runtimes-cache`, `exo-models` | Codex CLI downloaded runtimes, exo model weights | reclaimable |
 | `exo-event-log` | exo's `event_log` directory on macOS and Linux, sized as one advice-only entry | dangerous |
-| `git-worktrees` | Linked worktrees whose branches are fully integrated (anything else: advice) | reclaimable |
+| `git-worktrees` | Clean, integrated worktrees without nested repositories or protected ignored data. See the [safety model](safety-model.md). | reclaimable / dangerous (advice only) |
 | `time-machine-local-snapshots` (macOS only) | Local snapshots; one all-but-newest bundle plus per-snapshot entries | reclaimable |
 | `node-project-dependencies` | `node_modules` under common code roots | reclaimable |
 | `cargo-targets` | Cargo workspace `target/` build dirs | reclaimable |
@@ -531,6 +575,7 @@ always wins.
 | `openclaw-gateway-logs` | Gateway service logs, dated structured logs, and numbered archives in known OpenClaw log directories. Advice only. | dangerous |
 | `openclaw-node-compile-cache` | OpenClaw's state-directory and namespaced Node compile caches on macOS and Linux, sized for advice only | dangerous |
 | `openclaw-npm-plugin-packages` | OpenClaw's managed npm plugin packages and dependencies on macOS and Linux, sized for advice only | dangerous |
+| `openclaw-sessions` | Transcript and trajectory files by age, legacy session indexes and agent databases. Advice only. | dangerous |
 | `openclaw-transcript-backups` | OpenClaw's legacy transcript-repair backups, one advice-only entry per agent's sessions directory | dangerous |
 | `opencode-sessions` | OpenCode's session database with read-only age counts from the legacy `session` or newer `session_v2` table | dangerous |
 | `opencode-logs` | OpenCode diagnostic logs, sized for advice only on macOS and Linux | dangerous |
@@ -628,6 +673,20 @@ directory. One advice-only entry per store includes the legacy shared
 Files shared by hard links within a store are counted once. Generic project
 dependency cleanup skips the managed stores because OpenClaw loads plugins from
 them. [OpenClaw plugin dependency resolution](https://docs.openclaw.ai/plugins/dependency-resolution)
+
+Run `devdoctor scan --provider openclaw-sessions --json` for a metadata-only
+inventory under `OPENCLAW_STATE_DIR` or the standard `.openclaw` and
+`.openclaw-*` profiles under `OPENCLAW_HOME` or your home directory. Within
+each agent's `sessions/` directory, the newest modification time among
+a transcript, its reset or deleted archives, and adjacent trajectory and
+pointer files determines their age group. DevDoctor never follows pointers.
+It measures `sessions.json` and `agent/openclaw-agent.sqlite` separately,
+including the database's WAL and SHM files. Database sizes can include
+other agent state. No age group offers deletion. File age cannot show
+whether a session is active. Use `openclaw sessions cleanup --dry-run` in
+the matching profile to preview OpenClaw's own retention decisions.
+See [OpenClaw session storage](https://docs.openclaw.ai/concepts/session)
+and [session maintenance](https://docs.openclaw.ai/cli/sessions).
 
 Run `devdoctor scan --provider openclaw-transcript-backups --json` to measure
 files named `<session>.jsonl.bak-<pid>-<timestamp>` in the standard
@@ -744,9 +803,17 @@ snapshots hold the measured change down. See the
 - Unused Docker volumes are reviewed and removed **individually**. Anonymous
   volumes are reclaimable; named volumes are dangerous and stay off by
   default because they may contain durable application data.
-- A git worktree holding another repository is never offered, because `git
-  worktree remove` would delete it. Removable worktrees are re-checked
-  immediately before removal; one that changed after the scan is skipped.
+- Before deleting a directory recursively, DevDoctor checks the target and
+  its descendants for Git directories, worktree pointers and bare repositories.
+  A match or an unreadable directory makes the whole entry advice only.
+  After confirmation, DevDoctor checks every target again before running the
+  first action for that entry. Tool-managed commands have their own rules.
+- A nested repository or ignored data such as `.env` files and local databases
+  blocks worktree removal. Only whole ignored directories named `node_modules`,
+  `__pycache__`, `.pytest_cache`, `.mypy_cache` or `.ruff_cache` are exempt
+  from the ignored data check. DevDoctor repeats both checks before removal.
+- If `uv cache dir` cannot identify the active cache, DevDoctor shows the
+  fallback location as advice only.
 - Covering entries (e.g. the Time Machine all-but-newest bundle) are
   prompted before what they cover; approving the bundle resolves the rest as
   skipped, declining prompts each one individually.
