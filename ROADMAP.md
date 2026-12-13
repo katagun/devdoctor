@@ -7,6 +7,12 @@ The backlog lives in [GitHub Issues](https://github.com/katagun/devdoctor/issues
 
 ## Recently shipped
 
+- **Duplicate files** — a separate, read-only search compares large files
+  in personal folders and project trees. Review matches in the CLI or on Disk.
+  ([#90](https://github.com/katagun/devdoctor/issues/90))
+- **Storage growth** — the Snapshots page ranks increases and flags caches
+  that repeatedly shrink and refill.
+
 - **OpenClaw history** — transcript and trajectory sizes by age, with
   indexes and agent databases reported separately. All entries are advice only.
 
@@ -94,8 +100,6 @@ The backlog lives in [GitHub Issues](https://github.com/katagun/devdoctor/issues
   ([#83](https://github.com/katagun/devdoctor/issues/83))
 - **OpenClaw session retention** — verify which sessions OpenClaw protects
   during maintenance before considering any cleanup integration.
-- **Duplicate files** — advice only, with roughly 700 MB of duplicates on the
-  reference machine. ([#90](https://github.com/katagun/devdoctor/issues/90))
 
 ## Release work
 

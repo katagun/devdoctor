@@ -15,7 +15,7 @@ from sse_starlette.sse import EventSourceResponse
 from starlette.responses import JSONResponse
 
 from devdoctor import cleanup as cleanup_mod
-from devdoctor import coverage, discovery, history, registry
+from devdoctor import coverage, discovery, duplicates, history, registry
 from devdoctor.providers.base import PathProvider
 from devdoctor.storage.base import StorageBackend
 from devdoctor.types import Report, Risk, ScanFilters, SnapshotKind
@@ -107,6 +107,13 @@ def scan(
     # its report: the scan, and its storage writes, happen once.
     report = coalescer.run(("scan", filters, generation), scan_and_store)
     return JSONResponse(content=_report_to_dict(report))
+
+
+@router.get("/disk/duplicates")
+def disk_duplicates(request: Request) -> duplicates.DuplicateReport:
+    """Read-only, explicitly requested search. Keep paths out of scan history."""
+    coalescer: ScanCoalescer[duplicates.DuplicateReport] = request.app.state.scan_coalescer
+    return coalescer.run("disk-duplicates", lambda: duplicates.find_duplicates(Path.home()))
 
 
 @router.get("/disk/coverage")

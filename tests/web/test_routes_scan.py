@@ -481,3 +481,32 @@ async def test_scan_started_before_cleanup_cannot_restore_saved_state(
             [saved] = storage.list_disk_snapshots(kind=SnapshotKind.AUTO)
             assert saved.scanned_at == fresh.json()["scanned_at"]
             assert saved.scanned_at != result.json()["scanned_at"]
+
+
+def test_duplicate_search_is_on_demand_and_does_not_store_snapshots(tmp_path, monkeypatch):
+    from devdoctor import duplicates
+
+    client = _client(tmp_path, monkeypatch)
+    home = tmp_path / "home"
+    downloads = home / "Downloads"
+    downloads.mkdir(parents=True)
+    for name in ("first", "second"):
+        (downloads / name).write_bytes(b"test")
+    calls = []
+    real = duplicates.find_duplicates
+
+    def search(root):
+        calls.append(root)
+        return real(root, minimum=4)
+
+    monkeypatch.setattr(duplicates, "find_duplicates", search)
+    assert client.get("/api/scan").status_code == 200
+    assert not calls
+    result = client.get("/api/disk/duplicates")
+    assert result.status_code == 200
+    assert calls == [home]
+    body = result.json()
+    assert body["risk"] == "dangerous"
+    assert body["repeated_bytes"] == 4
+    assert body["groups"][0]["paths"] == [str(downloads / n) for n in ("first", "second")]
+    assert not client.app.state.storage.list_disk_snapshots()

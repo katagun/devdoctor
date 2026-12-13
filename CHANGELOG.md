@@ -11,9 +11,11 @@ See [RELEASING.md](RELEASING.md) for the release process.
 
 ### Added
 
-- Snapshots highlights caches that repeatedly shrink and refill, even when
+- Find large duplicate files on demand with `devdoctor duplicates` or
+  **Disk → Duplicate files**. Review matching paths and repeated bytes
+  without choosing a copy to delete. (#90)
+- The Snapshots page highlights caches that repeatedly shrink and refill, even when
   their final footprint is unchanged. Open a cache to inspect it on Disk.
-
 - `openclaw-sessions` reports transcript and trajectory files by age, with
   separate sizes for session indexes and agent databases. All entries are
   advice only. DevDoctor reads file metadata and leaves retention to OpenClaw.
