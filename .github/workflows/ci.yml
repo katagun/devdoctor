@@ -36,7 +36,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # vitest, eslint and Playwright run on node (their bins' shebang), not bun:
-      # pin it rather than take the runner's default. jsdom 30 needs 22.22.2+ on
+      # pin it rather than take the runner's default. jsdom needs 22.22.2+ on
       # 22.x, 24.15+ on 24.x, or 26+.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
