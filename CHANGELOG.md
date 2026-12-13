@@ -9,6 +9,32 @@ See [RELEASING.md](RELEASING.md) for the release process.
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-12
+
+### Added
+
+Seven advice-only disk coverage providers report managed storage without
+offering cleanup.
+
+- **Codex** reports app-server daemon packages without following the current symlink
+  ([#221](https://github.com/katagun/devdoctor/pull/221)) and sizes the macOS
+  browser partition's verified `Cache_Data` path
+  ([#226](https://github.com/katagun/devdoctor/pull/226)).
+- **OpenClaw** reports both the legacy and current managed npm plugin stores
+  ([#222](https://github.com/katagun/devdoctor/pull/222)) and both the
+  state-directory and worker Node compile caches
+  ([#225](https://github.com/katagun/devdoctor/pull/225)).
+- **Grok Build** reports versioned CLI binaries once across launcher aliases
+  ([#223](https://github.com/katagun/devdoctor/pull/223)), the separate
+  unpacked runtime ([#224](https://github.com/katagun/devdoctor/pull/224)),
+  and bundled skills ([#227](https://github.com/katagun/devdoctor/pull/227)).
+
+### Fixed
+
+- Generic project dependency cleanup skips OpenClaw's managed npm plugin
+  stores, including when an OpenClaw state override is inside a project scan
+  root. ([#222](https://github.com/katagun/devdoctor/pull/222))
+
 ## [0.6.0] - 2026-12-05
 
 ### Added
@@ -590,7 +616,8 @@ See [RELEASING.md](RELEASING.md) for the release process.
 - **Supply-chain hardening** — third-party GitHub Actions are pinned to commit
   SHAs, and CodeQL plus Dependabot keep code and dependencies under watch.
 
-[Unreleased]: https://github.com/katagun/devdoctor/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/katagun/devdoctor/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/katagun/devdoctor/releases/tag/v0.7.0
 [0.6.0]: https://github.com/katagun/devdoctor/releases/tag/v0.6.0
 [0.5.0]: https://github.com/katagun/devdoctor/releases/tag/v0.5.0
 [0.4.0]: https://github.com/katagun/devdoctor/releases/tag/v0.4.0
