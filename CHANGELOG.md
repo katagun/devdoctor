@@ -9,6 +9,19 @@ See [RELEASING.md](RELEASING.md) for the release process.
 
 ## [Unreleased]
 
+### Fixed
+
+- Recursive path cleanup checks for Git repositories during the scan and
+  again after confirmation. A blocked target protects the whole entry.
+- Workload plans count each memory target once, exclude browser inspection
+  from savings and account for any shortfall in the operating system reserve.
+- Memory labels process termination explicitly and refuses old Inspect requests.
+- Unverified uv cache locations are advice only, including when uv is missing.
+- Git worktree cleanup checks for ignored local data at scan time and again
+  before removal. Recognized dependency and cache directories remain eligible.
+- Scans account for hard links in linear time by retaining the allocation for
+  each inode during reconciliation.
+
 ## [0.7.0] - 2026-12-12
 
 ### Added

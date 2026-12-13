@@ -128,28 +128,25 @@ class _ProviderResult:
 
 def _reconcile_shared_usage(entries: list[Entry]) -> list[Entry]:
     """Annotate hard-linked allocations after deterministic result assembly."""
+    # Retain the first observed allocation per inode. Looking it up by rescanning
+    # every member's records makes a large package store quadratic.
     by_inode: dict[
         tuple[int, int],
-        dict[int, tuple[int, set[str]]],
+        tuple[int, dict[int, tuple[int, set[str]]]],
     ] = {}
     for index, entry in enumerate(entries):
         for record in entry.hardlinks:
-            members = by_inode.setdefault(record.key, {})
+            _, members = by_inode.setdefault(record.key, (record.allocated_bytes, {}))
             current = members.get(index)
-            paths = set(record.paths)
             if current is None:
-                members[index] = (record.link_count, paths)
+                members[index] = (record.link_count, set(record.paths))
             else:
-                members[index] = (max(current[0], record.link_count), current[1] | paths)
+                link_count, paths = current
+                paths.update(record.paths)
+                members[index] = (max(link_count, record.link_count), paths)
 
     shared_by_entry = [0] * len(entries)
-    for key, members in by_inode.items():
-        records = [
-            record for index in members for record in entries[index].hardlinks if record.key == key
-        ]
-        if not records:
-            continue
-        allocated = records[0].allocated_bytes
+    for allocated, members in by_inode.values():
         for index, (link_count, paths) in members.items():
             if len(paths) < link_count:
                 shared_by_entry[index] += allocated

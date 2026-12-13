@@ -7,12 +7,12 @@ import shlex
 import subprocess
 import sys
 from abc import ABC, abstractmethod
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, ClassVar, TypedDict
 
 from devdoctor.ports import Shell
-from devdoctor.sizer import size_many, stat_fields
+from devdoctor.sizer import SizeResult, size_many, stat_fields
 from devdoctor.types import (
     AdviceAction,
     CleanupAction,
@@ -34,6 +34,28 @@ _RM_RECIPE_ARGC = 3
 
 # How long discovery waits for a tool it asks a question of.
 PROBE_TIMEOUT_S = 30.0
+
+
+def guard_deletions(entry: Entry, *sizings: SizeResult) -> Entry:
+    """Withhold the entire entry if any recursive target could destroy Git data."""
+    if not any(isinstance(a, DeletePathAction) and a.recursive for a in entry.actions):
+        return entry
+    for sizing in sizings:
+        if sizing.repository is not None:
+            reason = f"Found a Git repository or worktree at {sizing.repository}."
+        elif sizing.skipped_paths:
+            reason = "Could not check the entire directory for Git repositories."
+        else:
+            continue
+        usage = entry.usage or DiskUsage(entry.size_bytes, None)
+        return replace(
+            entry,
+            risk=Risk.DANGEROUS,
+            actions=(AdviceAction(f"{reason} Review the files manually before removal."),),
+            recipe=[],
+            usage=replace(usage, reclaimable_bytes=None),
+        )
+    return entry
 
 
 class Provider(ABC):
@@ -306,32 +328,31 @@ class PathProvider(Provider):
                     ),
                 )
             mtime = sizing.newest_mtime
-            entries.append(
-                Entry(
-                    provider=self.name,
-                    id=str(p),
-                    path=p,
-                    label=str(p),
-                    size_bytes=size,
-                    mtime=mtime,
-                    risk=self.risk,
-                    recipe=recipe,
-                    usage=DiskUsage(
-                        footprint_bytes=size,
-                        reclaimable_bytes=(
-                            None
-                            if self.risk is Risk.DANGEROUS
-                            or any(isinstance(action, AdviceAction) for action in actions)
-                            else size
-                        ),
-                        # VM disk images live behind path providers; see devdoctor.sparse.
-                        apparent_bytes=sizing.apparent_bytes,
+            entry = Entry(
+                provider=self.name,
+                id=str(p),
+                path=p,
+                label=str(p),
+                size_bytes=size,
+                mtime=mtime,
+                risk=self.risk,
+                recipe=recipe,
+                usage=DiskUsage(
+                    footprint_bytes=size,
+                    reclaimable_bytes=(
+                        None
+                        if self.risk is Risk.DANGEROUS
+                        or any(isinstance(action, AdviceAction) for action in actions)
+                        else size
                     ),
-                    actions=actions,
-                    hardlinks=sizing.hardlinks,
-                    **_stat_kwargs(p),
-                )
+                    # VM disk images live behind path providers; see devdoctor.sparse.
+                    apparent_bytes=sizing.apparent_bytes,
+                ),
+                actions=actions,
+                hardlinks=sizing.hardlinks,
+                **_stat_kwargs(p),
             )
+            entries.append(guard_deletions(entry, sizing))
         return entries
 
 

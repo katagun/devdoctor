@@ -27,8 +27,8 @@ from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
 
-from devdoctor.providers.base import Provider, _stat_kwargs
-from devdoctor.sizer import allocated_bytes, size_many
+from devdoctor.providers.base import Provider, _stat_kwargs, guard_deletions
+from devdoctor.sizer import SizeResult, allocated_bytes, size_many
 from devdoctor.types import (
     AdviceAction,
     CleanupAction,
@@ -73,6 +73,7 @@ class SessionRecord:
     paths: tuple[Path, ...]
     mtime: float
     size_bytes: int
+    directory_size: SizeResult | None = None
 
 
 def _bucket_id(lower: int, upper: int | None) -> str:
@@ -140,22 +141,25 @@ def bucket_entries(
                 ),
             )
         count = len(members)
+        entry = Entry(
+            provider=provider.name,
+            id=_bucket_id(lower, upper),
+            path=root,
+            label=(
+                f"{title} {noun} untouched {_bucket_words(lower, upper)} · "
+                f"{count} {noun if count != 1 else noun.rstrip('s')}"
+            ),
+            size_bytes=size,
+            mtime=newest,
+            risk=Risk.RECLAIMABLE if offered else Risk.DANGEROUS,
+            recipe=[],
+            usage=DiskUsage(size, size if offered else None),
+            actions=actions,
+            **stat_kwargs,
+        )
         entries.append(
-            Entry(
-                provider=provider.name,
-                id=_bucket_id(lower, upper),
-                path=root,
-                label=(
-                    f"{title} {noun} untouched {_bucket_words(lower, upper)} · "
-                    f"{count} {noun if count != 1 else noun.rstrip('s')}"
-                ),
-                size_bytes=size,
-                mtime=newest,
-                risk=Risk.RECLAIMABLE if offered else Risk.DANGEROUS,
-                recipe=[],
-                usage=DiskUsage(size, size if offered else None),
-                actions=actions,
-                **stat_kwargs,
+            guard_deletions(
+                entry, *(r.directory_size for r in members if r.directory_size is not None)
             )
         )
     return entries
@@ -385,7 +389,11 @@ class ClaudeCodeSessionsProvider(Provider):
                 size += sizing.allocated_bytes
                 if sizing.newest_mtime is not None:
                     mtime = max(mtime, sizing.newest_mtime)
-            records.append(SessionRecord(paths, mtime, size))
+            records.append(
+                SessionRecord(
+                    paths, mtime, size, sizings.get(directory) if directory is not None else None
+                )
+            )
         return records
 
 

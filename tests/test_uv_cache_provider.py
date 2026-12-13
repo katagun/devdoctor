@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from devdoctor.providers.tool_caches import UvCacheProvider, running_under_uv
-from devdoctor.types import CommandAction, DeletePathAction, Risk, ShellResult
+from devdoctor.types import AdviceAction, CommandAction, Risk, ShellResult
 from tests.conftest import FakeShell
 
 
@@ -64,7 +64,7 @@ def test_under_uv_the_cleanup_forces_past_the_parent_lock(
     assert any("holds the uv cache lock" in note for note in provider.diagnostics)
 
 
-def test_without_uv_on_path_the_default_directory_is_deleted(
+def test_without_uv_on_path_the_default_directory_is_advice_only(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.delenv("UV", raising=False)
@@ -80,7 +80,8 @@ def test_without_uv_on_path_the_default_directory_is_deleted(
     [entry] = UvCacheProvider(shell).discover()
 
     assert entry.path == cache
-    assert entry.actions == (DeletePathAction(cache),)
+    assert isinstance(entry.actions[0], AdviceAction)
+    assert entry.reclaimable_bytes is None
     assert shell.calls == []
 
 
@@ -94,6 +95,10 @@ def test_uv_cache_dir_env_wins_when_uv_is_missing(
     [entry] = UvCacheProvider(FakeShell(which_table={"uv": None})).discover()
 
     assert entry.path == cache
+    assert entry.risk is Risk.DANGEROUS
+    assert entry.reclaimable_bytes is None
+    [action] = entry.cleanup_actions()
+    assert isinstance(action, AdviceAction)
 
 
 def test_a_failing_uv_cache_dir_falls_back_to_the_default(
@@ -113,7 +118,9 @@ def test_a_failing_uv_cache_dir_falls_back_to_the_default(
     [entry] = UvCacheProvider(shell).discover()
 
     assert entry.path == cache
-    assert entry.actions == (CommandAction(("uv", "cache", "clean")),)
+    assert entry.risk is Risk.DANGEROUS
+    [action] = entry.cleanup_actions()
+    assert isinstance(action, AdviceAction)
 
 
 def test_no_cache_directory_means_no_entry(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

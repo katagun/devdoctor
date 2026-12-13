@@ -30,7 +30,7 @@ from devdoctor.providers._walk import (
     PRUNE_DIR_NAMES,
     DepthBudget,
 )
-from devdoctor.providers.base import Provider, _stat_kwargs
+from devdoctor.providers.base import Provider, _stat_kwargs, guard_deletions
 from devdoctor.sizer import size_many
 from devdoctor.types import DeletePathAction, DiskUsage, Entry, Risk
 
@@ -124,22 +124,21 @@ class VenvProvider(Provider):
             project_hint = venv_dir.parent.name
             label = f"{project_hint}/{venv_dir.name}" if project_hint else venv_dir.name
 
-            entries.append(
-                Entry(
-                    provider=self.name,
-                    id=str(real),
-                    path=real,
-                    label=label,
-                    size_bytes=size,
-                    mtime=mtime,
-                    risk=self.risk,
-                    recipe=[f"rm -rf {shlex.quote(str(real))}"],
-                    usage=DiskUsage(size, size),
-                    actions=(DeletePathAction(real),),
-                    hardlinks=sizing.hardlinks,
-                    **_stat_kwargs(real),
-                )
+            entry = Entry(
+                provider=self.name,
+                id=str(real),
+                path=real,
+                label=label,
+                size_bytes=size,
+                mtime=mtime,
+                risk=self.risk,
+                recipe=[f"rm -rf {shlex.quote(str(real))}"],
+                usage=DiskUsage(size, size),
+                actions=(DeletePathAction(real),),
+                hardlinks=sizing.hardlinks,
+                **_stat_kwargs(real),
             )
+            entries.append(guard_deletions(entry, sizing))
         return entries
 
 
