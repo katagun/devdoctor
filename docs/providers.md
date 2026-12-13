@@ -10,11 +10,15 @@ Risk levels: **safe** (regenerable caches — delete freely),
 Mixed providers carry entries at more than one level; the per-entry label
 always wins.
 
+For recursive path deletions, a Git repository or an unreadable directory
+in any target makes the entire entry advice only. For example, a checkout
+in Cargo’s Git cache also protects the registry files grouped with it.
+
 ## Built-in providers
 
 | Provider | Covers | Risk |
 |---|---|---|
-| `uv-cache`, `pip-cache`, `poetry-cache` | Python package download caches (`uv-cache` asks `uv cache dir` where the cache is, and forces past the lock a parent `uv run` holds) | safe |
+| `uv-cache`, `pip-cache`, `poetry-cache` | Python package download caches. If `uv cache dir` cannot identify the cache, its fallback location is advice only. Under `uv run`, cleanup uses `--force` to bypass the parent lock. | safe / dangerous (unverified uv cache) |
 | `npm-cache`, `pnpm-store`, `bun-cache` | JS package-manager stores | safe |
 | `yarn-cache` | Yarn cache (project-local Zero-Install caches are dangerous advice instead) | safe / dangerous |
 | `cargo-dependency-cache` | Cargo registry archives, sources, git checkouts | reclaimable |
@@ -38,14 +42,19 @@ always wins.
 | `vagrant-boxes`, `steampipe-plugins`, `docling-cache` | Downloaded boxes and plugins (advice: `vagrant box prune`, `steampipe plugin uninstall`) and Docling models | reclaimable |
 | `editor-extensions` | Installed VS Code, Cursor and Windsurf extensions; advice names the editor's uninstall command | reclaimable |
 | `codex-desktop-cache` (macOS) | GPU, HTTP, and code cache directories verified to rebuild in Codex desktop. Quit Codex before cleaning them. | reclaimable |
+| `codex-browser-partition-cache` (macOS) | The Codex browser partition's verified `Cache_Data` path, sized for advice only | dangerous |
 | `codex-desktop-artifact-sessions` (macOS) | Local `artifact-sessions` directory, sized for advice only | dangerous |
 | `codex-desktop-component-data` (macOS) | Component downloads, installed Chromium components, and certificate revocation data. Advice only. | dangerous |
 | `codex-desktop-update-staging` (macOS) | Sparkle's Codex update staging directory, sized for advice only | dangerous |
 | `codex-cli-storage` | `computer-use`, `plugins`, `cache`, and `.tmp` under `CODEX_HOME` (default `~/.codex`), sized for advice only | dangerous |
+| `codex-app-server-daemon-packages` | Managed daemon packages under `CODEX_HOME/packages/app-server-daemon` on macOS and Linux, sized for advice only | dangerous |
 | `codex-runtime-state` | Codex's `state_5.sqlite` database and its WAL and SHM sidecars, sized as one advice-only entry on macOS and Linux | dangerous |
+| `grok-build-cli-binaries` | Managed Grok Build CLI binaries under `$GROK_HOME/downloads` on macOS and Linux, sized for advice only | dangerous |
+| `grok-build-runtime` | Grok Build's unpacked `$GROK_HOME/runtime` directory on macOS and Linux, sized for advice only | dangerous |
+| `grok-build-bundled-skills` | Grok Build's `$GROK_HOME/bundled/skills` directory on macOS and Linux, sized for advice only | dangerous |
 | `codex-runtimes-cache`, `exo-models` | Codex CLI downloaded runtimes, exo model weights | reclaimable |
 | `exo-event-log` | exo's `event_log` directory on macOS and Linux, sized as one advice-only entry | dangerous |
-| `git-worktrees` | Linked worktrees whose branches are fully integrated (anything else: advice) | reclaimable |
+| `git-worktrees` | Clean, integrated worktrees without nested repositories or protected ignored data. See the [safety model](safety-model.md). | reclaimable / dangerous (advice only) |
 | `time-machine-local-snapshots` (macOS only) | Local snapshots; one all-but-newest bundle plus per-snapshot entries | reclaimable |
 | `node-project-dependencies` | `node_modules` under common code roots | reclaimable |
 | `cargo-targets` | Cargo workspace `target/` build dirs | reclaimable |
@@ -59,8 +68,12 @@ always wins.
 | `ollama`, `huggingface-hub`, `lm-studio-models`, `gpt4all-models`, `jan-models`, `msty-models`, and other `*-models` / `*-cache` AI providers | Local model weights and inference caches | reclaimable |
 | `codex-sessions`, `claude-code-sessions` | Agent transcripts grouped into age buckets (under 30 days, 30 to 90, 90 to 180, 180 to 365, over a year); a bucket untouched for the retention floor (90 days, `DEVDOCTOR_SESSION_RETENTION_DAYS`, never under 30) is offered one session at a time, younger buckets are shown and never offered | reclaimable / dangerous |
 | `openclaw-gateway-logs` | Gateway service logs, dated structured logs, and numbered archives in known OpenClaw log directories. Advice only. | dangerous |
+| `openclaw-node-compile-cache` | OpenClaw's state-directory and namespaced Node compile caches on macOS and Linux, sized for advice only | dangerous |
+| `openclaw-npm-plugin-packages` | OpenClaw's managed npm plugin packages and dependencies on macOS and Linux, sized for advice only | dangerous |
+| `openclaw-sessions` | Transcript and trajectory files by age, legacy session indexes and agent databases. Advice only. | dangerous |
 | `openclaw-transcript-backups` | OpenClaw's legacy transcript-repair backups, one advice-only entry per agent's sessions directory | dangerous |
-| `opencode-sessions` | OpenCode's session database, sessions counted by age read-only; never edited | dangerous |
+| `opencode-sessions` | OpenCode's session database with read-only age counts from the legacy `session` or newer `session_v2` table | dangerous |
+| `opencode-logs` | OpenCode diagnostic logs, sized for advice only on macOS and Linux | dangerous |
 | `large-files` | Unusually large files anywhere scanned — user data until you say otherwise | dangerous |
 | `downloads` | `~/Downloads` | dangerous |
 
@@ -99,12 +112,26 @@ devdoctor scan --provider codex-desktop-cache,codex-desktop-artifact-sessions --
 devdoctor scan --provider codex-desktop-component-data --json
 ```
 
+Run `devdoctor scan --provider codex-browser-partition-cache --json` to measure
+`~/Library/Caches/Codex/Default/Partitions/codex-browser-app/Cache/Cache_Data`.
+The provider reports only this directory and skips paths redirected by
+symlinks. The entry is advice-only. A signed-out isolated launch recreated the
+directory. Offering cleanup would require confirming both the rebuild and successful
+navigation after restart in the same signed-in isolated profile.
+
 Run `devdoctor scan --provider codex-desktop-update-staging --json` to measure
 `~/Library/Caches/com.openai.codex/org.sparkle-project.Sparkle/Installation`.
 The entry reports disk usage as advice only because Sparkle may be preparing an
 update. With Codex active, open its app menu in the macOS menu bar and choose
 **Check for Updates**. Follow the prompt when you are ready to install and
 restart. See [OpenAI's desktop update instructions](https://help.openai.com/en/articles/20001275-chatgpt-work-and-codex).
+
+Run `devdoctor scan --provider codex-app-server-daemon-packages --json` to
+measure the managed daemon package store under `CODEX_HOME/packages/app-server-daemon`
+(default `~/.codex/packages/app-server-daemon`). The provider counts installed
+releases once and skips the `current` selection symlink. It reports one
+advice-only entry. Codex manages the packages used to start the daemon.
+[Codex daemon package layout](https://github.com/openai/codex/blob/main/codex-rs/app-server-daemon/README.md)
 
 Run `devdoctor scan --provider codex-runtime-state --json` to measure
 `state_5.sqlite` and its `-wal` and `-shm` files. The provider measures
@@ -124,6 +151,38 @@ On macOS it also checks `~/Library/Logs/openclaw`. Gateway stdout and stderr
 can stay open for writes. OpenClaw manages size-based rotation for its
 structured logs. See [OpenClaw logging](https://docs.openclaw.ai/logging).
 
+Run `devdoctor scan --provider openclaw-node-compile-cache --json` to measure
+OpenClaw's Node compile caches. For the older layout, DevDoctor checks
+`tmp/node-compile-cache` under `OPENCLAW_STATE_DIR` when set or under the
+`.openclaw` and `.openclaw-*` directories in `OPENCLAW_HOME` or your home
+directory. For the worker cache, it checks `node-compile-cache/openclaw` under
+the OS temporary directory. When `NODE_COMPILE_CACHE` is set, the worker cache
+scan uses only the `openclaw` subtree of that directory. Each cache is
+advice-only. [OpenClaw compile-cache documentation](https://docs.openclaw.ai/help/environment#temporary-compile-cache)
+
+Run `devdoctor scan --provider openclaw-npm-plugin-packages --json` to measure
+OpenClaw's managed `npm/` store. DevDoctor uses `OPENCLAW_STATE_DIR` when set
+or checks `.openclaw` and `.openclaw-*` under `OPENCLAW_HOME` or your home
+directory. One advice-only entry per store includes the legacy shared
+`npm/node_modules` and current per-plugin projects under `npm/projects`.
+Files shared by hard links within a store are counted once. Generic project
+dependency cleanup skips the managed stores because OpenClaw loads plugins from
+them. [OpenClaw plugin dependency resolution](https://docs.openclaw.ai/plugins/dependency-resolution)
+
+Run `devdoctor scan --provider openclaw-sessions --json` for a metadata-only
+inventory under `OPENCLAW_STATE_DIR` or the standard `.openclaw` and
+`.openclaw-*` profiles under `OPENCLAW_HOME` or your home directory. Within
+each agent's `sessions/` directory, the newest modification time among
+a transcript, its reset or deleted archives, and adjacent trajectory and
+pointer files determines their age group. DevDoctor never follows pointers.
+It measures `sessions.json` and `agent/openclaw-agent.sqlite` separately,
+including the database's WAL and SHM files. Database sizes can include
+other agent state. No age group offers deletion. File age cannot show
+whether a session is active. Use `openclaw sessions cleanup --dry-run` in
+the matching profile to preview OpenClaw's own retention decisions.
+See [OpenClaw session storage](https://docs.openclaw.ai/concepts/session)
+and [session maintenance](https://docs.openclaw.ai/cli/sessions).
+
 Run `devdoctor scan --provider openclaw-transcript-backups --json` to measure
 files named `<session>.jsonl.bak-<pid>-<timestamp>` in the standard
 `agents/<agent>/sessions` layout. The provider uses `OPENCLAW_STATE_DIR`
@@ -131,6 +190,42 @@ when set, or checks `.openclaw` and `.openclaw-*` under `OPENCLAW_HOME`
 or your home directory. It reports only the repair copies. OpenClaw saves
 original conversation data in these copies when it repairs a transcript,
 so the provider offers advice only. [OpenClaw's transcript repair](https://github.com/openclaw/openclaw/blob/v2026.5.7/src/agents/session-file-repair.ts)
+
+## Check Grok Build CLI binaries
+
+Run `devdoctor scan --provider grok-build-cli-binaries --json` to measure
+versioned `agent-host` binaries installed in `~/.grok/downloads` or
+`$GROK_HOME/downloads` when `GROK_HOME` is set. The scan reports one
+advice-only entry per physical binary. It skips symlinked launchers such as
+`grok`, `agent-host`, and `cursor-agent`, which can point to the same file.
+Leave installed versions for Grok Build to manage.
+[Grok Build CLI](https://docs.grok.com/build/whats-new)
+
+## Check the Grok Build runtime
+
+Run `devdoctor scan --provider grok-build-runtime --json` to measure the
+unpacked runtime under `~/.grok/runtime` or `$GROK_HOME/runtime` when
+`GROK_HOME` is set. DevDoctor reports one advice-only entry for this directory.
+The `grok-build-cli-binaries` provider reports the installed CLI binaries in
+`downloads` separately. Leave the unpacked files for Grok Build to manage.
+
+## Check Grok Build bundled skills
+
+Run `devdoctor scan --provider grok-build-bundled-skills --json` to measure
+`~/.grok/bundled/skills` or `$GROK_HOME/bundled/skills` when `GROK_HOME`
+is set. DevDoctor reports one advice-only entry for this directory. It skips
+symlink redirects and leaves user-installed and workspace skills outside this
+provider's scope. Leave bundled skills for Grok Build to manage.
+
+## Check OpenCode diagnostic logs
+
+Run `devdoctor scan --provider opencode-logs --json` to measure current and
+legacy diagnostic logs. The provider checks
+`~/.local/share/opencode/log` by default and `$XDG_DATA_HOME/opencode/log`
+when `XDG_DATA_HOME` is set. It measures `opencode.log`, channel-specific
+`opencode-*.log` files, and older dated logs and `dev.log`. OpenCode can
+write to these files while running, so the provider offers advice only.
+[OpenCode troubleshooting](https://opencode.ai/docs/troubleshooting/)
 
 ## Check exo event logs
 

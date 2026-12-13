@@ -6,20 +6,17 @@ import { CacheTable, type CacheTableRow } from "@/components/CacheTable";
 import { CleanupWizard } from "@/components/CleanupWizard";
 import { ColumnsPicker } from "@/components/ColumnsPicker";
 import { DiskCoverageDialog } from "@/components/DiskCoverageDialog";
+import { DuplicateFilesDialog } from "@/components/DuplicateFilesDialog";
 import { DiskPageHeader } from "@/components/DiskPageHeader";
 import { DomainToolTabs } from "@/components/DomainToolTabs";
 import { SparklineBar } from "@/components/SparklineBar";
 import { NavIcon } from "@/components/NavIcon";
 import { ScanProgressLine } from "@/components/ScanProgressLine";
-import { useScan } from "@/hooks/useScan";
-import { useProviders } from "@/hooks/useProviders";
+import { useDiskScan } from "@/hooks/useDiskScan";
 import { useScanProgress } from "@/hooks/useScanProgress";
-import { useSelectedProviders } from "@/hooks/useSelectedProviders";
-import { cadenceMs, useSettings } from "@/hooks/useSettings";
 import { useCountdown } from "@/hooks/useCountdown";
 import { useScanETA } from "@/hooks/useScanETA";
-import { countNoun, humanBytes, RiskValue, timeAgo } from "@/lib/format";
-import { diskProviderParam, diskScanReady } from "@/lib/providerFilters";
+import { countNoun, formatReclaimEstimate, humanBytes, RiskValue, timeAgo } from "@/lib/format";
 import { filterByAge, filterByRisk, formatCoverage, partitionByMinSize } from "@/lib/scanRows";
 
 const NO_ROWS: CacheTableRow[] = [];
@@ -61,27 +58,8 @@ export default function Scan() {
   const [activeAge, setActiveAge] = useState<string>("any");
   const minAgeDays = AGE_CHIPS.find((c) => c.key === activeAge)?.minDays ?? 0;
 
-  const { data: providers, isError: providersFailed } = useProviders();
-  const { disabled } = useSelectedProviders();
-  const providerParam = useMemo(
-    () => diskProviderParam(providers, disabled),
-    [providers, disabled],
-  );
-  const effectiveProviderParam = providerQuery ?? providerParam;
-  const scanReady =
-    providerQuery !== undefined || diskScanReady(providers, disabled, providersFailed);
-
-  const { settings } = useSettings();
-  const staleTime = cadenceMs(settings.cadence);
-  const manualOnly = settings.cadence === "manual";
-
-  const { data, isLoading, error, refetch, isFetching } = useScan({
-    provider: effectiveProviderParam,
-    staleTime,
-    refetchOnMount: !manualOnly,
-    snapshotMinIntervalMs: staleTime,
-    enabled: scanReady,
-  });
+  const { scan, ready: scanReady, settings } = useDiskScan(providerQuery);
+  const { data, isLoading, error, refetch, isFetching } = scan;
 
   const eta = useScanETA();
   const remainingMs = useCountdown(eta?.etaMs ?? null, isFetching);
@@ -91,7 +69,7 @@ export default function Scan() {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [wizardOpen, setWizardOpen] = useState(false);
   const [showHiddenRows, setShowHiddenRows] = useState(false);
-  const [coverageOpen, setCoverageOpen] = useState(false);
+  const [inspection, setInspection] = useState<"coverage" | "duplicates" | null>(null);
 
   const allRows = data?.rows ?? NO_ROWS;
   const riskRows = useMemo(
@@ -110,9 +88,7 @@ export default function Scan() {
     () => selectedRows.reduce((a, b) => a + (b.reclaimable_bytes ?? 0), 0),
     [selectedRows],
   );
-  const unknownSelected = selectedRows.filter(
-    (row) => row.reclaimable_bytes === null,
-  ).length;
+  const unknownSelected = selectedRows.some((row) => row.reclaimable_bytes === null);
 
   // Stable identity so the memoised CacheTable rows don't all re-render when an
   // unrelated bit of Scan state changes; pairs with virtualization to keep large
@@ -251,10 +227,18 @@ export default function Scan() {
           <button
             type="button"
             aria-haspopup="dialog"
-            onClick={() => setCoverageOpen(true)}
+            onClick={() => setInspection("coverage")}
             className="rounded border border-border px-2 py-0.5 text-text-accent hover:border-border-strong hover:bg-bg-elev-2"
           >
             Coverage details
+          </button>
+          <button
+            type="button"
+            aria-haspopup="dialog"
+            onClick={() => setInspection("duplicates")}
+            className="rounded border border-border px-2 py-0.5 text-text-accent hover:border-border-strong hover:bg-bg-elev-2"
+          >
+            Duplicate files
           </button>
         </div>
         <span className="text-text-dim">
@@ -288,8 +272,8 @@ export default function Scan() {
       <div className="px-4 py-3 bg-bg-elev-1 border-t border-border flex justify-between items-center">
         <span className="font-mono text-[11px] text-text-dim">
           {selectedRows.length} selected ·{" "}
-          <b className="text-text">~{humanBytes(totalSelected)}</b> estimated reclaimable
-          {unknownSelected > 0 ? ` + ${unknownSelected} unknown` : ""}
+          <b className="text-text">{formatReclaimEstimate(totalSelected, unknownSelected)}</b>{" "}
+          estimated reclaimable
         </span>
         <button
           disabled={selectedRows.length === 0}
@@ -306,7 +290,8 @@ export default function Scan() {
           </span>
         </button>
       </div>
-      {coverageOpen && <DiskCoverageDialog onClose={() => setCoverageOpen(false)} />}
+      {inspection === "coverage" && <DiskCoverageDialog onClose={() => setInspection(null)} />}
+      {inspection === "duplicates" && <DuplicateFilesDialog onClose={() => setInspection(null)} />}
       {wizardOpen && (
         <CleanupWizard
           entries={selectedRows}

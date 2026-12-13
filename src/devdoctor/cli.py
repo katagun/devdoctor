@@ -4,6 +4,8 @@ import json
 import logging
 import re
 import sys
+import webbrowser
+from dataclasses import asdict
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -11,7 +13,7 @@ import click
 from rich.console import Console
 from rich.table import Table
 
-from devdoctor import cleanup_audit, discovery, registry
+from devdoctor import cleanup_audit, discovery, duplicates, registry
 from devdoctor import coverage as coverage_mod
 from devdoctor import history as history_mod
 from devdoctor.cleanup import CleanupEvent, EntryResolved, build_script
@@ -29,9 +31,11 @@ from devdoctor.rendering import (
     render_report_table,
     spinner,
 )
+from devdoctor.review import create_review_link
 from devdoctor.storage import build_storage
+from devdoctor.task_disk_cli import task_disk
 from devdoctor.types import CleanResult, CleanupOpts, Report, Risk, ScanFilters
-from devdoctor.units import parse_duration
+from devdoctor.units import human_bytes, parse_duration
 
 _SIZE_RE = re.compile(r"^(\d+(?:\.\d+)?)\s*([KMGT]?)$", re.IGNORECASE)
 _SIZE_MULT = {"": 1, "K": 1_000, "M": 1_000_000, "G": 1_000_000_000, "T": 1_000_000_000_000}
@@ -212,6 +216,31 @@ def build_cli(shell: Shell | None = None) -> click.Group:  # noqa: PLR0915
         ctx.ensure_object(dict)
         ctx.obj["shell"] = sh
         configure_logging(verbose)
+
+    @cli.command(name="duplicates")
+    @click.option("--json", "json_out", is_flag=True, help="Emit duplicate groups as JSON.")
+    @click.option("--min-size", default="50M", show_default=True, help="Minimum file size.")
+    def duplicate_files(json_out: bool, min_size: str) -> None:
+        """Find exact copies in personal and project folders for manual review."""
+        minimum = _parse_size(min_size)
+        if minimum < 1:
+            raise click.BadParameter("use a positive size", param_hint="--min-size")
+        result = duplicates.find_duplicates(Path.home(), minimum)
+        if json_out:
+            click.echo(json.dumps(asdict(result)))
+            return
+        count = len(result.groups)
+        noun = "group" if count == 1 else "groups"
+        click.echo(
+            f"{count} duplicate {noun} · {human_bytes(result.repeated_bytes)} "
+            f"repeated · {result.files_hashed} files hashed · {result.skipped} skipped"
+        )
+        if result.groups:
+            click.echo("Dangerous · Review only. Repeated bytes may share physical storage.")
+        for group in result.groups:
+            click.echo(f"\n{len(group.paths)} copies · {human_bytes(group.size_bytes)} each")
+            for path in group.paths:
+                click.echo(f"  {path if path.isprintable() else ascii(path)}")
 
     @cli.command()
     @click.option("--json", "json_out", is_flag=True, help="Emit Report JSON to stdout.")
@@ -533,6 +562,29 @@ def build_cli(shell: Shell | None = None) -> click.Group:  # noqa: PLR0915
 
     @cli.command()
     @click.option(
+        "--port", type=click.IntRange(1, 65535), required=True, help="Running local UI port."
+    )
+    @click.option(
+        "--provider", "providers", multiple=True, required=True, help="Suggested provider ID."
+    )
+    @click.option(
+        "--open", "open_browser", is_flag=True, help="Open the review in the default browser."
+    )
+    def review(port: int, providers: tuple[str, ...], open_browser: bool) -> None:
+        """Print a local link to review cleanup recommendations."""
+        url = create_review_link(port, providers)
+        click.echo(url)
+        if not open_browser:
+            return
+        try:
+            if webbrowser.open(url):
+                return
+        except webbrowser.Error:
+            pass
+        click.echo("Open the printed link in your browser.", err=True)
+
+    @cli.command()
+    @click.option(
         "--port",
         default=0,
         type=int,
@@ -588,6 +640,7 @@ def build_cli(shell: Shell | None = None) -> click.Group:  # noqa: PLR0915
             )
             ctx.exit(1)
 
+    cli.add_command(task_disk)
     return cli
 
 

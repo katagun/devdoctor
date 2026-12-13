@@ -38,7 +38,20 @@ def check_nesting(worktree: Path, registered: Iterable[str]) -> NestedCheck:
     return _walk(root)
 
 
-def _walk(root: str) -> NestedCheck:
+def check_deletion_root(path: Path) -> NestedCheck:
+    """Check a recursive deletion, including its root. rm unlinks symlinks in place."""
+    try:
+        mode = path.lstat().st_mode
+    except FileNotFoundError:
+        return NestedCheck()
+    except OSError:
+        return NestedCheck(unreadable=".")
+    if not stat.S_ISDIR(mode):
+        return NestedCheck()
+    return _walk(os.fspath(path), include_root=True)
+
+
+def _walk(root: str, *, include_root: bool = False) -> NestedCheck:
     unreadable: list[str] = []
 
     def record(error: OSError) -> None:
@@ -48,7 +61,7 @@ def _walk(root: str) -> NestedCheck:
         if unreadable:
             break
         dirnames.sort()
-        if directory == root:
+        if directory == root and not include_root:
             if GIT_ENTRY in dirnames:
                 dirnames.remove(GIT_ENTRY)
             continue

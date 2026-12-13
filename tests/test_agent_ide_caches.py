@@ -31,11 +31,16 @@ def _payload(path: Path) -> None:
         ("cursor-logs", "desktop-apps", Risk.SAFE),
         ("editor-extensions", "desktop-apps", Risk.RECLAIMABLE),
         ("codex-desktop-cache", "desktop-apps", Risk.RECLAIMABLE),
+        ("codex-browser-partition-cache", "desktop-apps", Risk.DANGEROUS),
         ("codex-desktop-artifact-sessions", "desktop-apps", Risk.DANGEROUS),
         ("codex-desktop-component-data", "desktop-apps", Risk.DANGEROUS),
         ("codex-desktop-update-staging", "desktop-apps", Risk.DANGEROUS),
+        ("codex-app-server-daemon-packages", "agents", Risk.DANGEROUS),
         ("codex-cli-storage", "agents", Risk.DANGEROUS),
         ("codex-runtimes-cache", "agents", Risk.RECLAIMABLE),
+        ("grok-build-bundled-skills", "agents", Risk.DANGEROUS),
+        ("grok-build-cli-binaries", "agents", Risk.DANGEROUS),
+        ("grok-build-runtime", "agents", Risk.DANGEROUS),
         ("exo-event-log", "local-ai", Risk.DANGEROUS),
         ("exo-models", "local-ai", Risk.RECLAIMABLE),
     ],
@@ -177,6 +182,7 @@ def test_codex_desktop_offers_only_verified_cache_paths(tmp_path: Path, monkeypa
         codex / "Default" / "IndexedDB",
         codex_caches,
         codex_caches / "Cache",
+        codex_caches / "Default/Partitions/codex-browser-app/Cache/Cache_Data",
         codex_caches / "Default" / "Partitions" / "other" / "Code Cache",
     }:
         _payload(path)
@@ -195,6 +201,63 @@ def test_codex_desktop_offers_only_verified_cache_paths(tmp_path: Path, monkeypa
     [advice] = entry.cleanup_actions()
     assert isinstance(advice, AdviceAction)
     assert "artifact sessions" in advice.message
+
+
+def test_codex_browser_partition_cache_reports_only_verified_cache_data(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = tmp_path / "home"
+    monkeypatch.setenv("HOME", str(home))
+    caches = home / "Library/Caches/Codex"
+    partition = caches / "Default/Partitions/codex-browser-app"
+    cache_data = partition / "Cache/Cache_Data"
+    for path in (
+        partition / "Code Cache",
+        partition / "Local Storage",
+        partition / "Cache",
+        partition / "Cache/Cache_Data.old",
+        caches / "Default/Partitions/other/Cache/Cache_Data",
+        caches / "codex-browser-app/Cache/Cache_Data",
+        home
+        / "Library/Application Support/Codex/Default/Partitions/codex-browser-app/Cache/Cache_Data",
+    ):
+        _payload(path)
+
+    shell = FakeShell()
+    provider = next(p for p in load_providers(shell) if p.name == "codex-browser-partition-cache")
+    assert provider.platforms == ("darwin",)
+    assert provider.discover() == []
+
+    _payload(cache_data)
+    [entry] = provider.discover()
+    assert entry.path == cache_data
+    assert entry.footprint_bytes == 512
+    assert entry.reclaimable_bytes is None
+    assert entry.risk is Risk.DANGEROUS
+    assert entry.recipe == []
+    [advice] = entry.cleanup_actions()
+    assert isinstance(advice, AdviceAction)
+    assert not shell.calls
+
+
+@pytest.mark.parametrize("redirect", ["Cache", "Cache_Data"])
+def test_codex_browser_partition_cache_skips_redirected_paths(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, redirect: str
+) -> None:
+    home = tmp_path / "home"
+    monkeypatch.setenv("HOME", str(home))
+    partition = home / "Library/Caches/Codex/Default/Partitions/codex-browser-app"
+    other_cache = tmp_path / "another-partition/Cache"
+    _payload(other_cache / "Cache_Data")
+    redirected = partition / "Cache"
+    target = other_cache
+    if redirect == "Cache_Data":
+        redirected /= "Cache_Data"
+        target /= "Cache_Data"
+    redirected.parent.mkdir(parents=True)
+    redirected.symlink_to(target, target_is_directory=True)
+
+    assert _provider("codex-browser-partition-cache").discover() == []
 
 
 @pytest.mark.parametrize("symlinked", [False, True])
@@ -277,6 +340,36 @@ def test_codex_desktop_update_staging_is_advice_only(
     assert "Check for Updates" in advice.message
 
 
+@pytest.mark.parametrize("configured", [False, True], ids=["default", "CODEX_HOME"])
+def test_codex_app_server_daemon_packages_count_releases_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, configured: bool
+) -> None:
+    home = tmp_path / "home"
+    default = home / ".codex"
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.delenv("CODEX_HOME", raising=False)
+    codex = default
+    if configured:
+        codex = tmp_path / "custom Codex [home]"
+        monkeypatch.setenv("CODEX_HOME", str(codex))
+        _payload(default / "packages/app-server-daemon/releases/default-only")
+
+    packages = codex / "packages/app-server-daemon"
+    older = packages / "releases/0.172.0"
+    latest = packages / "releases/0.174.0"
+    _payload(older / "bin")
+    _payload(latest / "bin")
+    _payload(codex / "packages/standalone/releases/0.174.0")
+    (packages / "current").symlink_to(latest.relative_to(packages), target_is_directory=True)
+
+    [entry] = _provider("codex-app-server-daemon-packages").discover()
+    assert entry.path == packages
+    assert entry.footprint_bytes == 2 * 512
+    assert entry.reclaimable_bytes is None
+    [advice] = entry.cleanup_actions()
+    assert isinstance(advice, AdviceAction)
+
+
 @pytest.mark.parametrize("configured", [False, True])
 def test_codex_cli_reports_only_selected_directories_as_advice(
     tmp_path: Path, monkeypatch, configured: bool
@@ -303,3 +396,150 @@ def test_codex_cli_reports_only_selected_directories_as_advice(
         assert entry.reclaimable_bytes is None
         [advice] = entry.cleanup_actions()
         assert isinstance(advice, AdviceAction)
+
+
+@pytest.mark.parametrize("configured", [False, True], ids=["default", "GROK_HOME"])
+def test_grok_build_cli_counts_each_installed_binary_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, configured: bool
+) -> None:
+    home = tmp_path / "home"
+    default = home / ".grok"
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.delenv("GROK_HOME", raising=False)
+    grok_home = default
+    if configured:
+        grok_home = tmp_path / "custom Grok [home]"
+        monkeypatch.setenv("GROK_HOME", str(grok_home))
+        (default / "downloads").mkdir(parents=True)
+        (default / "downloads/agent-host-2.0.7-macos-aarch64").write_bytes(b"x" * 512)
+
+    downloads = grok_home / "downloads"
+    downloads.mkdir(parents=True)
+    active = downloads / "agent-host-2.0.9-macos-aarch64"
+    older = downloads / "agent-host-2.0.8-linux-x86_64"
+    active.write_bytes(b"x" * 512)
+    older.write_bytes(b"x" * 512)
+    (downloads / "agent-host-2.1.0-macos-aarch64").hardlink_to(active)
+    (downloads / "agent-host-2.0.9-macos-aarch64.new.123").write_bytes(b"x" * 512)
+    (downloads / "agent-host-2.0.9-macos-aarch64.zst").write_bytes(b"x" * 512)
+    (downloads / "agent-host-2.2.0-linux-aarch64").mkdir()
+    unrelated = tmp_path / "unrelated"
+    unrelated.write_bytes(b"x" * 512)
+    (downloads / "agent-host-2.3.0-linux-aarch64").symlink_to(unrelated)
+
+    grok_bin = grok_home / "bin"
+    grok_bin.mkdir()
+    (grok_bin / "agent-host").symlink_to(Path("..") / "downloads" / active.name)
+    (grok_bin / "grok").symlink_to("agent-host")
+    launchers = home / ".local/bin"
+    launchers.mkdir(parents=True)
+    (launchers / "agent-host").symlink_to(grok_bin / "agent-host")
+    (launchers / "grok").symlink_to(grok_bin / "grok")
+    (launchers / "cursor-agent").symlink_to("agent-host")
+
+    shell = FakeShell()
+    provider = next(p for p in load_providers(shell) if p.name == "grok-build-cli-binaries")
+    entries = provider.discover()
+    assert {entry.path for entry in entries} == {active, older}
+    assert sum(entry.footprint_bytes or 0 for entry in entries) == 1024
+    for entry in entries:
+        assert entry.risk is Risk.DANGEROUS
+        assert entry.reclaimable_bytes is None
+        assert entry.recipe == []
+        [advice] = entry.cleanup_actions()
+        assert isinstance(advice, AdviceAction)
+    assert not shell.calls
+
+
+@pytest.mark.parametrize("configured", [False, True], ids=["default", "GROK_HOME"])
+def test_grok_build_runtime_is_advice_only_and_separate_from_cli(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, configured: bool
+) -> None:
+    home = tmp_path / "home"
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.delenv("GROK_HOME", raising=False)
+    grok_home = home / ".grok"
+    if configured:
+        _payload(grok_home / "runtime" / ("d" * 64) / "node")
+        grok_home = home / "custom Grok [home]"
+        monkeypatch.setenv("GROK_HOME", "~/custom Grok [home]")
+
+    runtime = grok_home / "runtime"
+    _payload(runtime / ("a" * 64) / "host-dist")
+    _payload(runtime / ("b" * 64) / "node")
+    _payload(grok_home / "sessions")
+    binary = grok_home / "downloads/agent-host-2.0.9-macos-aarch64"
+    binary.parent.mkdir()
+    binary.write_bytes(b"x" * 512)
+    (runtime / "downloads-alias").symlink_to(binary.parent, target_is_directory=True)
+
+    shell = FakeShell()
+    providers = {provider.name: provider for provider in load_providers(shell)}
+    [entry] = providers["grok-build-runtime"].discover()
+    [binary_entry] = providers["grok-build-cli-binaries"].discover()
+    assert entry.path == runtime
+    assert entry.footprint_bytes == 1024
+    assert entry.risk is Risk.DANGEROUS
+    assert entry.reclaimable_bytes is None
+    assert entry.recipe == []
+    [advice] = entry.cleanup_actions()
+    assert isinstance(advice, AdviceAction)
+    assert binary_entry.path == binary
+    assert binary_entry.footprint_bytes == 512
+    assert not shell.calls
+
+
+@pytest.mark.parametrize("configured", [False, True], ids=["default", "GROK_HOME"])
+def test_grok_build_reports_only_bundled_skills_as_advice(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, configured: bool
+) -> None:
+    home = tmp_path / "home"
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.delenv("GROK_HOME", raising=False)
+    grok_home = home / ".grok"
+    if configured:
+        _payload(grok_home / "bundled/skills/default-only")
+        grok_home = home / "alternate Grok [home]"
+        monkeypatch.setenv("GROK_HOME", "~/alternate Grok [home]")
+
+    _payload(grok_home / "skills/user-skill")
+    _payload(grok_home / "bundled/plugins")
+    workspace = tmp_path / "workspace"
+    _payload(workspace / ".grok/skills/workspace-skill")
+    monkeypatch.chdir(workspace)
+
+    shell = FakeShell()
+    provider = next(p for p in load_providers(shell) if p.name == "grok-build-bundled-skills")
+    assert provider.platforms == ("darwin", "linux")
+    assert provider.discover() == []
+
+    skills = grok_home / "bundled/skills"
+    _payload(skills / "bundled-skill")
+    (skills / "linked-user-skills").symlink_to(grok_home / "skills", target_is_directory=True)
+    [entry] = provider.discover()
+
+    assert entry.path == skills
+    assert entry.footprint_bytes == 512
+    assert entry.risk is Risk.DANGEROUS
+    assert entry.reclaimable_bytes is None
+    assert entry.recipe == []
+    [advice] = entry.cleanup_actions()
+    assert isinstance(advice, AdviceAction)
+    assert not shell.calls
+
+
+@pytest.mark.parametrize("redirect", ["bundled", "skills"])
+def test_grok_build_bundled_skills_skips_redirected_paths(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, redirect: str
+) -> None:
+    monkeypatch.setenv("GROK_HOME", str(tmp_path / "grok"))
+    other = tmp_path / "other"
+    _payload(other / "skills")
+    link = tmp_path / "grok/bundled"
+    if redirect == "skills":
+        link /= "skills"
+        other /= "skills"
+    link.parent.mkdir(parents=True)
+    link.symlink_to(other, target_is_directory=True)
+
+    assert _provider("grok-build-bundled-skills").discover() == []

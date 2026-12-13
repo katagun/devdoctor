@@ -15,7 +15,7 @@ from sse_starlette.sse import EventSourceResponse
 from starlette.responses import JSONResponse
 
 from devdoctor import cleanup as cleanup_mod
-from devdoctor import coverage, discovery, history, registry
+from devdoctor import coverage, discovery, duplicates, history, registry
 from devdoctor.providers.base import PathProvider
 from devdoctor.storage.base import StorageBackend
 from devdoctor.types import Report, Risk, ScanFilters, SnapshotKind
@@ -50,22 +50,19 @@ def _parse_risks(csv: str | None) -> frozenset[Risk] | None:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
-def _scan_providers(request: Request, filters: ScanFilters) -> tuple[Report, int | None]:
-    """Share provider discovery between scan and coverage requests."""
-    coalescer: ScanCoalescer[tuple[Report, int | None]] = request.app.state.scan_coalescer
-    dashboard_cache: DiskDashboardCache = request.app.state.disk_dashboard_cache
+def _scan_providers(request: Request, filters: ScanFilters, generation: int) -> Report:
+    """Share discovery between scan and coverage requests on the same side of cleanup."""
+    coalescer: ScanCoalescer[Report] = request.app.state.scan_coalescer
 
-    def discover() -> tuple[Report, int | None]:
-        generation = dashboard_cache.generation() if filters.is_unfiltered else None
-        report = discovery.scan(
+    def discover() -> Report:
+        return discovery.scan(
             registry.load_providers(request.app.state.shell),
             filters,
             datetime.now(UTC),
             on_progress=request.app.state.scan_progress.observer(),
         )
-        return report, generation
 
-    return coalescer.run(("providers", filters), discover)
+    return coalescer.run(("providers", filters, generation), discover)
 
 
 @router.get("/scan")
@@ -87,35 +84,36 @@ def scan(
     dashboard_cache: DiskDashboardCache = request.app.state.disk_dashboard_cache
     coalescer: ScanCoalescer[Report] = request.app.state.scan_coalescer
 
+    # A refresh after cleanup must never join a scan that saw the old files.
+    generation = dashboard_cache.generation()
+
     def scan_and_store() -> Report:
-        report, dashboard_generation = _scan_providers(request, filters)
-        # Only an unfiltered scan may be stored: a filtered report's totals cover part of
-        # the disk, and would read as a drop in history (#103).
-        if dashboard_generation is not None:
+        report = _scan_providers(request, filters, generation)
+        # Filtered reports would look like a drop in history (#103).
+        if not filters.is_unfiltered:
+            return report
+        with dashboard_cache.writing(generation) as current:
+            if not current:
+                return report
             try:
-                dashboard_cache.write(storage, report, dashboard_generation)
+                storage.write_disk_dashboard_summary(report)
             except OSError as exc:
                 logger.warning("scan: failed to write dashboard summary: %s", exc)
-        if (
-            snapshot
-            and filters.is_unfiltered
-            and _should_write_auto_snapshot(storage, snapshot_min_interval_ms)
-        ):
-            auto_report = dataclasses.replace(report, kind=SnapshotKind.AUTO)
-            try:
-                storage.write_disk_snapshot(auto_report)
-                storage.prune_auto_disk_snapshots(keep=history.AUTO_SNAPSHOT_RETENTION)
-            except OSError as exc:
-                # Disk full / permission denied / whatever — don't fail the
-                # scan response because the auto-snapshot write choked. Client
-                # still gets the scan; next scan will try again.
-                logger.warning("scan: auto-snapshot write failed: %s", exc)
+            if snapshot:
+                _save_auto_snapshot(storage, report, snapshot_min_interval_ms)
         return report
 
     # A request for filters whose scan is already running waits for it and returns
     # its report: the scan, and its storage writes, happen once.
-    report = coalescer.run(("scan", filters), scan_and_store)
+    report = coalescer.run(("scan", filters, generation), scan_and_store)
     return JSONResponse(content=_report_to_dict(report))
+
+
+@router.get("/disk/duplicates")
+def disk_duplicates(request: Request) -> duplicates.DuplicateReport:
+    """Read-only, explicitly requested search. Keep paths out of scan history."""
+    coalescer: ScanCoalescer[duplicates.DuplicateReport] = request.app.state.scan_coalescer
+    return coalescer.run("disk-duplicates", lambda: duplicates.find_duplicates(Path.home()))
 
 
 @router.get("/disk/coverage")
@@ -123,14 +121,16 @@ def disk_coverage(request: Request) -> DiskCoverageInfo | None:
     """Measure home directories outside provider coverage without saving scan state."""
     coalescer: ScanCoalescer[DiskCoverageInfo | None] = request.app.state.scan_coalescer
 
+    generation = request.app.state.disk_dashboard_cache.generation()
+
     def measure() -> DiskCoverageInfo | None:
-        report, _ = _scan_providers(request, ScanFilters())
+        report = _scan_providers(request, ScanFilters(), generation)
         if report.coverage is None:
             return None
         detailed = coverage.detail(report.coverage, report.entries, Path.home())
         return DiskCoverageInfo.model_validate(detailed.to_dict())
 
-    return coalescer.run("disk-coverage", measure)
+    return coalescer.run(("disk-coverage", generation), measure)
 
 
 @router.get("/scan/progress")
@@ -158,6 +158,18 @@ async def scan_progress(request: Request) -> EventSourceResponse:
                 return
 
     return EventSourceResponse(_stream(), ping=10)
+
+
+def _save_auto_snapshot(
+    storage: StorageBackend, report: Report, min_interval_ms: int | None
+) -> None:
+    try:
+        if _should_write_auto_snapshot(storage, min_interval_ms):
+            storage.write_disk_snapshot(dataclasses.replace(report, kind=SnapshotKind.AUTO))
+            storage.prune_auto_disk_snapshots(keep=history.AUTO_SNAPSHOT_RETENTION)
+    except OSError as exc:
+        # A full disk or a failed history lookup must not cost the caller its scan.
+        logger.warning("scan: auto-snapshot write failed: %s", exc)
 
 
 def _should_write_auto_snapshot(

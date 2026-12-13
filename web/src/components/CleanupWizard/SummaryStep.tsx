@@ -2,7 +2,7 @@ import { AlertTriangle } from "lucide-react";
 import { Link } from "react-router-dom";
 import { NavIcon } from "@/components/NavIcon";
 import { useWizardContext } from "./CleanupWizardState";
-import { humanBytes } from "@/lib/format";
+import { formatReclaimEstimate, humanBytes } from "@/lib/format";
 
 export function SummaryStep() {
   const { state, close } = useWizardContext();
@@ -10,7 +10,12 @@ export function SummaryStep() {
   const reclaimed =
     state.estimatedReclaimedBytes ??
     results.reduce((a, b) => a + (b.freed_bytes || 0), 0);
-  const errors = results.filter((r) => r.status === "error");
+  const estimate = formatReclaimEstimate(
+    reclaimed, results.some((result) => result.estimate_unknown), state.bytesVerified,
+  );
+  const completed = results.filter((result) => result.status === "ok").length;
+  const skipped = results.filter((result) => result.status === "skipped").length;
+  const failed = results.filter((result) => result.status === "error").length;
   // What the disk actually released, as opposed to what was deleted.
   const freeDelta =
     state.freeBeforeBytes !== null && state.freeAfterBytes !== null
@@ -27,14 +32,16 @@ export function SummaryStep() {
       )}
       <div>
         <div className="text-[14px] text-text">
-          {state.error ? "Cleanup stopped." : "Cleanup complete."}
+          {state.error ? "Cleanup stopped." : state.cancelled ? "Cleanup canceled." : "Cleanup complete."}
         </div>
         <div className="text-text-dim mt-1">
           {state.bytesVerified ? "Verified reclaimed" : "Estimated reclaimed"}{" "}
           <b className="text-risk-safe">
-            {state.bytesVerified ? "" : "~"}{humanBytes(reclaimed)}
-          </b>.{" "}
-          {errors.length} error{errors.length === 1 ? "" : "s"}.
+            {estimate}
+          </b>.
+        </div>
+        <div className="text-text-dim mt-1">
+          {completed} completed · {skipped} skipped · {failed} failed
         </div>
         {freeDelta !== null && (
           <div className="text-text-dim mt-1">
@@ -80,13 +87,17 @@ export function SummaryStep() {
               {r.status === "error" && r.message && (
                 <div className="text-risk-danger text-[10px] mt-0.5 whitespace-pre-line">{r.message}</div>
               )}
+              {state.refreshedFootprints?.has(r.entry_id) && (
+                <div className="text-text-dim mt-0.5">
+                  {footprintAfterCleanup(state.refreshedFootprints.get(r.entry_id))}
+                </div>
+              )}
             </div>
             <div className={r.status === "ok" ? "text-risk-safe" : r.status === "error" ? "text-risk-danger" : "text-text-muted"}>
-              {r.status}
+              {r.status === "ok" ? "completed" : r.status === "error" ? "failed" : r.status}
             </div>
             <div className="text-right tabular-nums">
-              {r.bytes_verified ? "" : "~"}
-              {humanBytes(r.freed_bytes)}
+              {formatReclaimEstimate(r.freed_bytes, r.estimate_unknown === true, r.bytes_verified)}
             </div>
           </div>
         ))}
@@ -98,4 +109,9 @@ export function SummaryStep() {
       </div>
     </div>
   );
+}
+
+function footprintAfterCleanup(footprint: number | null | "not-listed" | undefined): string {
+  if (footprint === "not-listed") return "No longer listed by its provider";
+  return `Footprint after cleanup ${footprint == null ? "Unknown" : humanBytes(footprint)}`;
 }

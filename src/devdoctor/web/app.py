@@ -18,6 +18,7 @@ from devdoctor.config import load_app_settings
 from devdoctor.logging_config import configure_logging
 from devdoctor.ports import Shell
 from devdoctor.storage import build_storage
+from devdoctor.web.cleanup_reviews import CleanupReviews
 from devdoctor.web.disk_dashboard_cache import DiskDashboardCache
 from devdoctor.web.middleware import HostHeaderMiddleware
 from devdoctor.web.routes_clean import router as clean_router
@@ -114,6 +115,7 @@ def build_app(
 
     # Single-slot registry for the active cleanup job.
     app.state.runner_registry = RunnerRegistry()
+    app.state.cleanup_reviews = CleanupReviews()
 
     # Progress of the scan running in this process, for /api/scan/progress.
     app.state.scan_progress = ScanProgressHub()

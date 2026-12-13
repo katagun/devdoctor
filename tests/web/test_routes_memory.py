@@ -286,3 +286,30 @@ Pages occupied by compressor:             10.
     )
     app = build_app(shell, allowed_hosts={"testserver"}, static_dir=tmp_path)
     return TestClient(app)
+
+
+def test_termination_names_the_process_and_rejects_legacy_inspection(tmp_path, monkeypatch):
+    client = _memory_client(tmp_path, monkeypatch)
+    shell = client.app.state.shell
+    shell.responses[("ps", "-axo", "pid=,ppid=,rss=,comm=")] = ShellResult(
+        0, "104 1 3145728 /usr/bin/python3\n", ""
+    )
+    shell.responses[("ps", "-p", "104", "-o", "comm=")] = ShellResult(0, "/usr/bin/python3", "")
+    shell.responses[("kill", "-TERM", "104")] = ShellResult(0, "", "")
+    suggestions = client.get("/api/memory").json()["suggestions"]
+    [action] = next(s["actions"] for s in suggestions if s["id"] == "large-process:pid:104")
+    assert action["kind"] == "terminate_process"
+    assert action["label"] == "Terminate python3 (PID 104)"
+    assert action["process_name"] == "python3"
+
+    for kind in ("terminate_process", "quit_app"):
+        old = {**action, "id": "inspect:pid:104", "kind": kind, "label": "Inspect python3"}
+        response = client.post("/api/memory/actions", json={**old, "confirmed": True})
+        assert response.json()["status"] == "unsupported"
+    missing = {**action, "process_name": None, "confirmed": True}
+    assert client.post("/api/memory/actions", json=missing).json()["status"] == "error"
+    assert not any(call[0] == "kill" for call in shell.calls)
+
+    response = client.post("/api/memory/actions", json={**action, "confirmed": True})
+    assert response.json()["status"] == "ok"
+    assert shell.calls[-2:] == [("ps", "-p", "104", "-o", "comm="), ("kill", "-TERM", "104")]

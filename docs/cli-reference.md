@@ -69,6 +69,28 @@ above the footprint for a sparse VM disk image, and never reclaimable),
 recipe script), `actions` (typed cleanup actions), plus file metadata
 (`uid`, `gid`, `mode`, `owner`, `group`, `perms`) and `mtime`.
 
+## `devdoctor duplicates` — review identical files
+
+```bash
+devdoctor duplicates
+devdoctor duplicates --min-size 100M --json
+```
+
+The default minimum is 50 MB (50,000,000 bytes). The search checks Desktop,
+Documents, Downloads, Movies, Music, Pictures, Videos and common project
+folders such as `~/projects`, `~/code` and `~/github`. It skips hidden paths,
+symlinks, app and media libraries, common cache directories, build output
+and `node_modules`. It reads file contents locally only for equal-size
+candidates, compares full SHA-256 hashes and counts hard-linked names once.
+Files that change during comparison, have no allocated storage or cannot be
+read are skipped.
+
+Each JSON group contains `paths`, `size_bytes` per copy and `repeated_bytes`
+for copies beyond one. Shared storage can reduce actual savings. The report
+also includes total repeated bytes, the minimum size, files hashed, skipped
+count and `dangerous` risk. Results are for manual review only. They never
+enter snapshots, scan totals or cleanup plans.
+
 ## `devdoctor clean` — preview by default, act with `--execute`
 
 ```bash
@@ -126,11 +148,61 @@ devdoctor history                    # past runs, newest first
 devdoctor history 1                  # the newest run, entry by entry
 ```
 
+## `devdoctor task-disk` — measure disk change during a task
+
+Capture a baseline before the task and compare from the same workspace.
+Within a Git checkout, DevDoctor uses the top of the current worktree and
+requires Git 2.36 or newer to list linked checkouts. Add `--worktree` for each linked checkout you want to measure separately.
+
+```sh
+BASELINE=$(devdoctor task-disk baseline --worktree ../my-task-worktree)
+# Run the task, then compare.
+devdoctor task-disk compare --from "$BASELINE"
+devdoctor task-disk compare --from "$BASELINE" --json
+devdoctor task-disk compare --from "$BASELINE" --details
+```
+
+Both commands accept `--workspace PATH`. A comparison reuses the baseline's
+worktrees and cache providers, so you can compare from a subdirectory of
+the same Git checkout. A missing baseline or a different checkout requires
+a fresh baseline.
+
+Workspace and worktree measurements cover files and directories on each
+root's volume. The report separates recognized project artifacts, such as
+nested `node_modules`, from the directory around them. Git metadata,
+unselected linked worktrees, nested Git checkouts that are discovered, and
+DevDoctor's own data directory are excluded. Symlink targets stay outside
+the walk.
+
+Shared caches have their own section. The default providers are npm, pip,
+pnpm, and uv. Repeat `--shared-provider ID` on the baseline to choose different
+cache providers. The comparison reports overlap, changes in worktree or
+cache locations, and missing measurements. Numbers describe measured disk
+allocation during the interval. Other processes can contribute.
+
+Local task baselines keep sizes, scope, and timestamps under
+`task-snapshots` in DevDoctor's configured data directory. DevDoctor keeps
+the newest 50. Comparisons read the baseline and leave it available for
+another comparison. Use `--json` for a compact report without paths and
+`--details` in your terminal for the full list and local paths.
+
 ## `devdoctor providers` — what is available here
 
 Lists registered providers and whether each is available on this machine
 and reports missing binaries and unsupported platforms. See the
 [provider catalogue](providers.md) for each provider's paths and cleanup actions.
+
+## `devdoctor review` — open recommendations in the local UI
+
+```sh
+devdoctor review --port 8731 --provider pip-cache --provider pnpm-store --open
+```
+
+Use the port printed by the running local UI. The command prints an
+expiring link containing only an opaque reference. Repeat `--provider` for
+up to six provider IDs. `--open` opens the link in the default browser. The
+usual prompts and final confirmation inside DevDoctor control execution.
+See [Docs for agents](agents.md#open-recommendations-in-devdoctor).
 
 ## `devdoctor serve` — local web UI
 
