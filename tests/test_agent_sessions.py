@@ -19,6 +19,7 @@ from devdoctor.providers.agent_sessions import (
     CodexRuntimeStateProvider,
     CodexSessionsProvider,
     OpenClawSessionsProvider,
+    OpenClawTaskRunsProvider,
     OpenCodeSessionsProvider,
     SessionRecord,
     bucket_entries,
@@ -528,14 +529,72 @@ def test_openclaw_profile_database_and_sidecars_are_metadata_only(tmp_path, monk
 def test_openclaw_execute_cannot_delete_even_year_old_history(tmp_path, monkeypatch):
     root = tmp_path / "home/.openclaw/agents/main/sessions"
     transcript = _aged(root / "foo.jsonl", 500, now=time.time())
+    task_db = _aged(tmp_path / "home/.openclaw/tasks/runs.sqlite", 500, now=time.time())
     monkeypatch.setattr(click.testing._NamedTextIOWrapper, "isatty", lambda self: True)
     shell = FakeShell()
     result = CliRunner().invoke(
         build_cli(shell),
-        ["clean", "--execute", "--yes", "--allow-dangerous", "--provider", "openclaw-sessions"],
+        [
+            "clean",
+            "--execute",
+            "--yes",
+            "--allow-dangerous",
+            "--provider",
+            "openclaw-sessions,openclaw-task-runs",
+        ],
         input="y\n",
     )
     assert result.exit_code == 0, result.output
     assert "skipped" in result.output
     assert not shell.calls
     assert transcript.exists()
+    assert task_db.exists()
+
+
+def test_openclaw_tasks_measure_only_database_and_regular_sidecars(tmp_path, monkeypatch):
+    home = tmp_path / "service"
+    monkeypatch.setenv("OPENCLAW_HOME", str(home))
+    profile = home / ".openclaw-dev"
+    db = _aged(profile / "tasks/runs.sqlite", 400)
+    wal = _aged(profile / "tasks/runs.sqlite-wal", 1)
+    shm = _aged(profile / "tasks/runs.sqlite-shm", 2)
+    _aged(profile / "tasks/other.sqlite", 1)
+    _aged(home / ".openclaw/tasks/runs.sqlite-wal", 5)
+    (home / ".openclaw-alias").symlink_to(profile, target_is_directory=True)
+    redirected = home / ".openclaw-redirected"
+    redirected.mkdir()
+    (redirected / "tasks").symlink_to(db.parent, target_is_directory=True)
+    (home / ".openclaw/tasks/runs.sqlite").symlink_to(db)
+    override = tmp_path / "custom"
+    custom = _aged(override / "tasks/runs.sqlite", 20)
+    (override / "tasks/runs.sqlite-shm").symlink_to(shm)
+
+    def no_read(*_args, **_kwargs):
+        raise AssertionError("task contents must not be read")
+
+    monkeypatch.setattr(sqlite3, "connect", no_read)
+    monkeypatch.setattr(Path, "open", no_read)
+    provider = OpenClawTaskRunsProvider(FakeShell())
+    [entry] = provider.discover()
+    assert entry.path == db
+    assert entry.coverage_paths == (db, wal, shm)
+    assert entry.footprint_bytes == 3 * 4096
+    assert entry.mtime == wal.stat().st_mtime
+    assert entry.reclaimable_bytes is None
+    assert len(entry.actions) == 1 and isinstance(entry.actions[0], AdviceAction)
+    monkeypatch.setenv("OPENCLAW_STATE_DIR", str(override))
+    [entry] = provider.discover()
+    assert entry.coverage_paths == (custom,)
+
+
+def test_openclaw_tasks_count_hard_links_once_and_ignore_orphan_sidecars(tmp_path):
+    tasks = tmp_path / "home/.openclaw/tasks"
+    wal = _aged(tasks / "runs.sqlite-wal", 1)
+    provider = OpenClawTaskRunsProvider(FakeShell())
+    assert not provider.discover()
+    db = tasks / "runs.sqlite"
+    db.hardlink_to(wal)
+    [entry] = provider.discover()
+    assert entry.footprint_bytes == 4096
+    assert entry.coverage_paths == (db, wal)
+    assert len(entry.hardlinks) == 2

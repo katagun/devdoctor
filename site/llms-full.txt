@@ -551,7 +551,7 @@ in Cargo’s Git cache also protects the registry files grouped with it.
 | `codex-desktop-artifact-sessions` (macOS) | Local `artifact-sessions` directory, sized for advice only | dangerous |
 | `codex-desktop-component-data` (macOS) | Component downloads, installed Chromium components, and certificate revocation data. Advice only. | dangerous |
 | `codex-desktop-update-staging` (macOS) | Sparkle's Codex update staging directory, sized for advice only | dangerous |
-| `codex-cli-storage` | `computer-use`, `plugins`, `cache`, and `.tmp` under `CODEX_HOME` (default `~/.codex`), sized for advice only | dangerous |
+| `codex-cli-storage` | `computer-use`, `plugins`, `cache`, `.tmp`, `visualizations`, `shell_snapshots`, and `vendor_imports` under `CODEX_HOME` (default `~/.codex`), sized for advice only | dangerous |
 | `codex-app-server-daemon-packages` | Managed daemon packages under `CODEX_HOME/packages/app-server-daemon` on macOS and Linux, sized for advice only | dangerous |
 | `codex-runtime-state` | Codex's `state_5.sqlite` database and its WAL and SHM sidecars, sized as one advice-only entry on macOS and Linux | dangerous |
 | `grok-build-cli-binaries` | Managed Grok Build CLI binaries under `$GROK_HOME/downloads` on macOS and Linux, sized for advice only | dangerous |
@@ -576,8 +576,10 @@ in Cargo’s Git cache also protects the registry files grouped with it.
 | `openclaw-node-compile-cache` | OpenClaw's state-directory and namespaced Node compile caches on macOS and Linux, sized for advice only | dangerous |
 | `openclaw-npm-plugin-packages` | OpenClaw's managed npm plugin packages and dependencies on macOS and Linux, sized for advice only | dangerous |
 | `openclaw-sessions` | Transcript and trajectory files by age, legacy session indexes and agent databases. Advice only. | dangerous |
+| `openclaw-task-runs` | Task run database and its WAL and SHM files per OpenClaw profile. Advice only. | dangerous |
 | `openclaw-transcript-backups` | OpenClaw's legacy transcript-repair backups, one advice-only entry per agent's sessions directory | dangerous |
 | `opencode-sessions` | OpenCode's session database with read-only age counts from the legacy `session` or newer `session_v2` table | dangerous |
+| `opencode-bin-cache` | OpenCode cached tools under `opencode/bin` in the XDG cache directory. Advice only. | dangerous |
 | `opencode-logs` | OpenCode diagnostic logs, sized for advice only on macOS and Linux | dangerous |
 | `large-files` | Unusually large files anywhere scanned — user data until you say otherwise | dangerous |
 | `downloads` | `~/Downloads` | dangerous |
@@ -602,7 +604,9 @@ them for Codex to manage.
 - `WidevineCdm`
 - `OnDeviceHeadSuggestModel`
 
-The Codex CLI provider reports each of its four directories separately. The
+The Codex CLI provider reports each directory separately. Visualizations can
+contain saved work, and shell snapshots can contain shell settings. DevDoctor
+measures these directories without reading file contents or offering deletion. The
 `.tmp` directory can contain bundled plugin data, marketplace files, and locks.
 Use `codex plugin remove` to uninstall an individual plugin.
 
@@ -688,6 +692,11 @@ the matching profile to preview OpenClaw's own retention decisions.
 See [OpenClaw session storage](https://docs.openclaw.ai/concepts/session)
 and [session maintenance](https://docs.openclaw.ai/cli/sessions).
 
+Run `devdoctor scan --provider openclaw-task-runs --json` to measure
+`tasks/runs.sqlite` in the same OpenClaw profiles. Each entry includes the
+database and its regular `-wal` and `-shm` files. DevDoctor reads only file
+metadata, skips orphan sidecars and leaves task state to OpenClaw.
+
 Run `devdoctor scan --provider openclaw-transcript-backups --json` to measure
 files named `<session>.jsonl.bak-<pid>-<timestamp>` in the standard
 `agents/<agent>/sessions` layout. The provider uses `OPENCLAW_STATE_DIR`
@@ -723,6 +732,10 @@ symlink redirects and leaves user-installed and workspace skills outside this
 provider's scope. Leave bundled skills for Grok Build to manage.
 
 ## Check OpenCode diagnostic logs
+
+Run `devdoctor scan --provider opencode-bin-cache --json` to measure only
+`$XDG_CACHE_HOME/opencode/bin` (default `~/.cache/opencode/bin`). The
+provider skips symlinked `opencode` and `bin` directories and offers advice only.
 
 Run `devdoctor scan --provider opencode-logs --json` to measure current and
 legacy diagnostic logs. The provider checks

@@ -7,6 +7,10 @@ The backlog lives in [GitHub Issues](https://github.com/katagun/devdoctor/issues
 
 ## Recently shipped
 
+- **Agent storage** — scans now report OpenClaw task databases, OpenCode
+  cached tools, and Codex visualizations, shell snapshots and imported
+  resources. All are advice only. ([#83](https://github.com/katagun/devdoctor/issues/83))
+
 - **Duplicate files** — a separate, read-only search compares large files
   in personal folders and project trees. Review matches in the CLI or on Disk.
   ([#90](https://github.com/katagun/devdoctor/issues/90))
@@ -93,10 +97,10 @@ The backlog lives in [GitHub Issues](https://github.com/katagun/devdoctor/issues
 
 ## Next for disk coverage
 
-- **Remaining agent and editor storage** — measure Codex paths outside the
-  current providers, Cursor's `Code Cache` and agent data, OpenCode storage
-  beyond its session database, and the other paths in the original proposal.
-  Use current measurements to prioritize the remaining paths.
+- **Remaining agent and editor storage** — measure Cursor's `Code Cache`,
+  agent data and Windsurf desktop storage on active installations. Confirm
+  that the Codex browser cache rebuilds and navigation still works in a
+  signed-in test profile before offering cleanup.
   ([#83](https://github.com/katagun/devdoctor/issues/83))
 - **OpenClaw session retention** — verify which sessions OpenClaw protects
   during maintenance before considering any cleanup integration.

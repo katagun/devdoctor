@@ -403,24 +403,28 @@ class CodexAppServerDaemonPackagesProvider(Provider):
 class CodexCliStorageProvider(Provider):
     name = "codex-cli-storage"
     family = "agents"
-    description = "Codex CLI plugins, computer-use files, cache and staging data"
+    description = "Codex plugins, helpers, caches, visualizations and shell snapshots"
     platforms = ("darwin", "linux")
     risk = Risk.DANGEROUS
     details = (
-        "Sizes computer-use, plugins, cache, and .tmp under CODEX_HOME (default ~/.codex). "
-        "Reports them as advice only."
+        "Reports computer-use, plugins, cache, .tmp, visualizations, shell_snapshots and "
+        "vendor_imports under CODEX_HOME (default ~/.codex) separately as advice only."
     )
 
     def discover(self) -> list[Entry]:
-        configured = os.environ.get("CODEX_HOME")
-        home = Path(configured).absolute() if configured else Path.home() / ".codex"
+        home = Path(os.environ.get("CODEX_HOME") or "~/.codex").expanduser().absolute()
         advice = {
             "computer-use": "Codex stores its computer-use helper and settings here.",
             "plugins": "Use codex plugin remove to uninstall individual Codex plugins.",
             "cache": "Let Codex manage this app and tool cache.",
             ".tmp": "Codex uses this area for plugin data, staging files, and locks.",
+            "visualizations": "Review visualizations in Codex and keep any work you need.",
+            "shell_snapshots": "These snapshots may contain shell settings. Let Codex manage them.",
+            "vendor_imports": "Leave these imported resources for Codex to manage.",
         }
-        paths = [path for name in advice if (path := home / name).is_dir()]
+        paths = [
+            path for name in advice if not (path := home / name).is_symlink() and path.is_dir()
+        ]
         entries: list[Entry] = []
         for path, sizing in zip(paths, size_many(paths), strict=True):
             entry = _path_entry(
@@ -903,6 +907,31 @@ class OpenClawTranscriptBackupsProvider(Provider):
                 "Keep them available for recovery until you have reviewed them."
             ),
         )
+
+
+class OpenCodeBinCacheProvider(Provider):
+    name = "opencode-bin-cache"
+    family = "agents"
+    description = "OpenCode cached tools"
+    platforms = ("darwin", "linux")
+    risk = Risk.DANGEROUS
+    details = "Reports only opencode/bin under XDG_CACHE_HOME (default ~/.cache) as advice."
+
+    def discover(self) -> list[Entry]:
+        base = Path(os.environ.get("XDG_CACHE_HOME") or "~/.cache").expanduser().absolute()
+        directory = base / "opencode" / "bin"
+        if directory.parent.is_symlink() or directory.is_symlink() or not directory.is_dir():
+            return []
+        entry = _path_entry(
+            self,
+            directory,
+            id_=str(directory),
+            label="OpenCode cached tools",
+            risk=self.risk,
+            actions=(AdviceAction("Leave these tools for OpenCode to manage."),),
+            reclaimable=False,
+        )
+        return [entry] if entry is not None else []
 
 
 _OPENCODE_LOG_NAME = re.compile(
