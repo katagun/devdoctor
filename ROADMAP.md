@@ -7,6 +7,11 @@ The backlog lives in [GitHub Issues](https://github.com/katagun/devdoctor/issues
 
 ## Recently shipped
 
+- **Automation** — discover commands with `devdoctor capabilities --json`
+  and inspect the local API at `/openapi.json`. [The agent guide](docs/agents.md)
+  covers cleanup previews, explicit approvals and job results.
+  ([#241](https://github.com/katagun/devdoctor/pull/241))
+
 - **Agent storage** — scans now report OpenClaw task databases, OpenCode
   cached tools, and Codex visualizations, shell snapshots and imported
   resources. All are advice only. ([#83](https://github.com/katagun/devdoctor/issues/83))
