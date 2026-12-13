@@ -51,6 +51,12 @@ bun run build
 bun run test:e2e   # builds, then runs Playwright against a hermetic `devdoctor serve`
 ```
 
+Use `bun run typecheck` to run the TypeScript 7 compiler. The build uses the
+same command. The `typescript-native` alias installs TypeScript 7 alongside
+TypeScript 5, whose JavaScript API is still needed by `typescript-eslint` and
+`openapi-typescript`. Both packages provide a `tsc` binary, so the script
+selects the compiler explicitly.
+
 The end-to-end suite builds a throwaway home under the OS temp directory and
 starts the server with only the fixture environment and an isolated `PATH`.
 It needs the Python `web` extra and, once, `bun run playwright install chromium`.
