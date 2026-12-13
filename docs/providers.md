@@ -10,6 +10,10 @@ Risk levels: **safe** (regenerable caches — delete freely),
 Mixed providers carry entries at more than one level; the per-entry label
 always wins.
 
+For recursive path deletions, a Git repository or an unreadable directory
+in any target makes the entire entry advice only. For example, a checkout
+in Cargo’s Git cache also protects the registry files grouped with it.
+
 ## Built-in providers
 
 | Provider | Covers | Risk |

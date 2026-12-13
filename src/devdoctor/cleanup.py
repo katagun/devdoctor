@@ -10,6 +10,7 @@ from typing import Literal
 
 from devdoctor.containment import is_reclaimable_worktree, path_is_inside
 from devdoctor.ports import Shell
+from devdoctor.providers._worktree_nesting import check_deletion_root
 from devdoctor.registry import provider_class
 from devdoctor.types import (
     AsyncConfirm,
@@ -113,7 +114,7 @@ class PlannedEntry:
 
 @dataclass
 class VerifyRequired:
-    """Asks whether a worktree is still removable, immediately before it is removed.
+    """Re-check a worktree or recursive deletion before starting the entry.
 
     The adapter answers ``None`` to proceed, or a ``Refusal`` to skip the removal.
     """
@@ -149,11 +150,12 @@ Verify = Callable[[Entry], Refusal | None]
 NO_VERIFIER = Refusal(RefusalKind.UNVERIFIED, "no verifier configured")
 
 
-def refusal_message(refusal: Refusal) -> str:
+def refusal_message(refusal: Refusal, *, worktree: bool = True) -> str:
     """The skipped entry's message: a real change asks for a rescan, a failed check does not."""
     if refusal.kind is RefusalKind.CHANGED:
         return f"changed since the scan: {refusal.reason}; rescan before cleaning"
-    return f"not removed: could not re-check this worktree ({refusal.reason})"
+    target = "worktree" if worktree else "directory"
+    return f"not removed: could not re-check this {target} ({refusal.reason})"
 
 
 def iter_cleanup_events(report: Report, opts: CleanupOpts) -> Generator[CleanupEvent, object, None]:
@@ -405,7 +407,9 @@ def _iter_execute(
                 )
             )
             continue
-        if is_reclaimable_worktree(entry):
+        if is_reclaimable_worktree(entry) or any(
+            isinstance(a, DeletePathAction) and a.recursive for a in entry.actions
+        ):
             # Git never re-checks integration, so re-classify right before removal (#110).
             refusal = yield VerifyRequired(entry)
             if refusal is not None:
@@ -415,7 +419,7 @@ def _iter_execute(
                         entry_id=entry.id,
                         status="skipped",
                         freed_bytes=0,
-                        message=refusal_message(refusal),
+                        message=refusal_message(refusal, worktree=is_reclaimable_worktree(entry)),
                     )
                 )
                 continue
@@ -545,7 +549,7 @@ def run(
                 summary = _confirm_summary(event)
                 event = gen.send(confirm(summary))
             elif isinstance(event, VerifyRequired):
-                event = gen.send(NO_VERIFIER if verify is None else verify(event.entry))
+                event = gen.send(_verify_entry(verify, event.entry))
             elif isinstance(event, ExecuteStep):
                 event = gen.send(run_step(shell, event.argv))
             elif isinstance(event, EntryResolved):
@@ -591,11 +595,26 @@ async def run_async(
     return results
 
 
+def _verify_entry(verify: Verify | None, entry: Entry) -> Refusal | None:
+    """Check all targets before the first action so a refusal leaves a group intact."""
+    if is_reclaimable_worktree(entry):
+        return NO_VERIFIER if verify is None else verify(entry)
+    for action in entry.actions:
+        if not isinstance(action, DeletePathAction) or not action.recursive:
+            continue
+        check = check_deletion_root(action.path)
+        if check.nested is not None:
+            return Refusal(
+                RefusalKind.CHANGED, f"Git repository or worktree at {action.path / check.nested}"
+            )
+        if check.unreadable is not None:
+            return Refusal(RefusalKind.UNVERIFIED, f"cannot read {action.path / check.unreadable}")
+    return None
+
+
 async def answer_verify(verify: Verify | None, entry: Entry) -> Refusal | None:
-    """Answer ``VerifyRequired`` off the event loop: verification runs git subprocesses."""
-    if verify is None:
-        return NO_VERIFIER
-    return await asyncio.to_thread(verify, entry)
+    """Keep directory walks and git subprocesses off the event loop."""
+    return await asyncio.to_thread(_verify_entry, verify, entry)
 
 
 def _confirm_summary(event: ConfirmRequired) -> str:

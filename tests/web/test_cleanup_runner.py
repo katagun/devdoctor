@@ -8,6 +8,7 @@ from devdoctor.storage import build_storage
 from devdoctor.types import (
     CleanupOpts,
     CommandAction,
+    DeletePathAction,
     Entry,
     Refusal,
     RefusalKind,
@@ -506,3 +507,38 @@ async def test_a_job_whose_snapshot_delete_was_refused_is_audited_as_failed(monk
     assert "sudo tmutil deletelocalsnapshots /" in result["message"]
     audit = build_storage().read_audit_events(limit=1)[0]
     assert audit["outcome"] == "failed"
+
+
+async def test_late_git_marker_in_second_target_blocks_both_web_deletions(tmp_path):
+    first, second = tmp_path / "first", tmp_path / "second"
+    first.mkdir()
+    second.mkdir()
+    entry = Entry(
+        provider="test",
+        id="group",
+        path=tmp_path,
+        label="group",
+        size_bytes=100,
+        mtime=None,
+        risk=Risk.SAFE,
+        recipe=[],
+        actions=(DeletePathAction(first), DeletePathAction(second)),
+    )
+
+    async def no_command(_argv):
+        raise AssertionError("no command may run")
+
+    runner = CleanupRunner(
+        report=_report(entry), opts=CleanupOpts(execute=True, yes_safe=True), run_line=no_command
+    )
+    task = asyncio.create_task(runner.run())
+    assert (await runner.events.get())["event"] == "awaiting_confirm"
+    (second / ".git").write_text("gitdir: /elsewhere")
+    await runner.answer_confirm(True)
+    [result] = await asyncio.wait_for(task, timeout=5)
+    assert result.status == "skipped"
+    assert result.freed_bytes == 0
+    assert str(second) in result.message
+    events = await _events_until_done(runner)
+    assert [event["event"] for event in events] == ["execute_result", "done"]
+    assert events[0]["data"]["status"] == "skipped"

@@ -35,6 +35,11 @@ snapshots hold the measured change down. See the
 - Unused Docker volumes are reviewed and removed **individually**. Anonymous
   volumes are reclaimable; named volumes are dangerous and stay off by
   default because they may contain durable application data.
+- Before deleting a directory recursively, DevDoctor checks the target and
+  its descendants for Git directories, worktree pointers and bare repositories.
+  A match or an unreadable directory makes the whole entry advice only.
+  After confirmation, DevDoctor checks every target again before running the
+  first action for that entry. Tool-managed commands have their own rules.
 - A nested repository or ignored data such as `.env` files and local databases
   blocks worktree removal. Only whole ignored directories named `node_modules`,
   `__pycache__`, `.pytest_cache`, `.mypy_cache` or `.ruff_cache` are exempt

@@ -404,6 +404,8 @@ devdoctor serve --port 8731 --no-browser
   up to ten examples.
 - **Memory** — RAM pressure and top live consumers by RSS. **Terminate** shows
   the process name and PID. Confirming sends SIGTERM and may lose unsaved work.
+  The workload planner counts each target once and keeps memory in reserve
+  for the operating system. Inspecting a browser contributes no estimated savings.
 - **Cleanup wizard** — the plan, per-entry prompts, and live output,
   step by step: the GUI form of `clean --execute`.
 - **History** — past cleanup runs, shared with the CLI's `history` log.
@@ -474,6 +476,10 @@ Risk levels: **safe** (regenerable caches — delete freely),
 **dangerous** (may hold user data — skipped unless `--allow-dangerous`).
 Mixed providers carry entries at more than one level; the per-entry label
 always wins.
+
+For recursive path deletions, a Git repository or an unreadable directory
+in any target makes the entire entry advice only. For example, a checkout
+in Cargo’s Git cache also protects the registry files grouped with it.
 
 ## Built-in providers
 
@@ -744,6 +750,11 @@ snapshots hold the measured change down. See the
 - Unused Docker volumes are reviewed and removed **individually**. Anonymous
   volumes are reclaimable; named volumes are dangerous and stay off by
   default because they may contain durable application data.
+- Before deleting a directory recursively, DevDoctor checks the target and
+  its descendants for Git directories, worktree pointers and bare repositories.
+  A match or an unreadable directory makes the whole entry advice only.
+  After confirmation, DevDoctor checks every target again before running the
+  first action for that entry. Tool-managed commands have their own rules.
 - A nested repository or ignored data such as `.env` files and local databases
   blocks worktree removal. Only whole ignored directories named `node_modules`,
   `__pycache__`, `.pytest_cache`, `.mypy_cache` or `.ruff_cache` are exempt

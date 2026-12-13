@@ -32,6 +32,8 @@ devdoctor serve --port 8731 --no-browser
   up to ten examples.
 - **Memory** — RAM pressure and top live consumers by RSS. **Terminate** shows
   the process name and PID. Confirming sends SIGTERM and may lose unsaved work.
+  The workload planner counts each target once and keeps memory in reserve
+  for the operating system. Inspecting a browser contributes no estimated savings.
 - **Cleanup wizard** — the plan, per-entry prompts, and live output,
   step by step: the GUI form of `clean --execute`.
 - **History** — past cleanup runs, shared with the CLI's `history` log.

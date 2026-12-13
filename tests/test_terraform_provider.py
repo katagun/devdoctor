@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from devdoctor.providers.project_artifacts import ProjectArtifactIndex, TerraformProvider
-from devdoctor.types import DeletePathAction, Risk
+from devdoctor.types import AdviceAction, DeletePathAction, Risk
 from tests.conftest import FakeShell
 
 PLUGIN = Path("registry.terraform.io/hashicorp/aws/5.31.0/darwin_arm64")
@@ -152,3 +152,16 @@ def test_a_workspace_with_nothing_re_downloadable_is_not_offered(
     (dot / "environment").write_text("production")
 
     assert TerraformProvider(FakeShell(), index=ProjectArtifactIndex()).discover() == []
+
+
+def test_git_checkout_in_modules_protects_the_whole_entry(tmp_path, monkeypatch):
+    monkeypatch.setenv("DEVDOCTOR_PROJECT_ROOTS", str(tmp_path))
+    terraform = _workspace(tmp_path, "dev")
+    _plugin(terraform, 1024)
+    (terraform / "modules" / "source" / ".git").mkdir(parents=True)
+    provider = TerraformProvider(FakeShell(), index=ProjectArtifactIndex())
+    [entry] = provider.discover()
+    assert entry.risk is Risk.DANGEROUS
+    assert entry.reclaimable_bytes is None
+    [action] = entry.actions
+    assert isinstance(action, AdviceAction)

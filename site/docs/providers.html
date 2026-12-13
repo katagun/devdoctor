@@ -13,6 +13,7 @@
 <h1>Provider catalogue</h1>
 <p class="lede">Providers are the scanners: each one knows where one family of disk usage lives, how big it is, and what cleanup is safe. <code>devdoctor providers</code> shows what is registered and available on <em>your</em> machine. Per-entry labels always win over the family default.</p>
 
+<p>For recursive path deletions, a Git repository or an unreadable directory in any target makes the entire entry advice only. For example, a checkout in Cargo’s Git cache also protects the registry files grouped with it.</p>
 <h2>Safe — regenerable caches</h2>
 <table><tr><th>Provider</th><th>Covers</th></tr>
 <tr><td><code>uv-cache</code>, <code>pip-cache</code>, <code>poetry-cache</code></td><td>Python package download caches. If <code>uv cache dir</code> cannot identify the cache, its fallback location is advice only. Under <code>uv run</code>, cleanup uses <code>--force</code> to bypass the parent lock.</td></tr>

@@ -9,7 +9,7 @@ from pathlib import Path
 
 from devdoctor.providers import _openclaw
 from devdoctor.providers.agent_sessions import _opencode_data_dir
-from devdoctor.providers.base import Provider, _stat_kwargs
+from devdoctor.providers.base import Provider, _stat_kwargs, guard_deletions
 from devdoctor.sizer import (
     SizeResult,
     allocated_bytes,
@@ -58,7 +58,7 @@ def _path_entry(
         return None
     mtime = sizing.newest_mtime
     estimate = sizing.allocated_bytes if reclaimable is True else None
-    return Entry(
+    entry = Entry(
         provider=provider.name,
         id=id_,
         path=path,
@@ -72,6 +72,7 @@ def _path_entry(
         hardlinks=sizing.hardlinks,
         **_stat_kwargs(path),
     )
+    return guard_deletions(entry, sizing)
 
 
 def running_under_uv() -> bool:
@@ -341,30 +342,29 @@ class CargoCacheProvider(Provider):
         total = 0
         hardlinks: list[HardlinkRecord] = []
         skipped: list[Path] = []
-        for path in existing:
-            sizing = size_path_detailed(path)
+        sizings = size_many(existing)
+        for sizing in sizings:
             total += sizing.allocated_bytes
             hardlinks.extend(sizing.hardlinks)
             skipped.extend(sizing.skipped_paths)
         self._note_skipped(skipped)
         if total <= 0:
             return []
-        return [
-            Entry(
-                provider=self.name,
-                id=str(home),
-                path=home,
-                label=str(home),
-                size_bytes=total,
-                mtime=None,
-                risk=self.risk,
-                recipe=[],
-                usage=DiskUsage(total, total),
-                actions=tuple(DeletePathAction(path) for path in existing),
-                hardlinks=tuple(hardlinks),
-                **_stat_kwargs(home),
-            )
-        ]
+        entry = Entry(
+            provider=self.name,
+            id=str(home),
+            path=home,
+            label=str(home),
+            size_bytes=total,
+            mtime=None,
+            risk=self.risk,
+            recipe=[],
+            usage=DiskUsage(total, total),
+            actions=tuple(DeletePathAction(path) for path in existing),
+            hardlinks=tuple(hardlinks),
+            **_stat_kwargs(home),
+        )
+        return [guard_deletions(entry, *sizings)]
 
 
 class CodexAppServerDaemonPackagesProvider(Provider):
