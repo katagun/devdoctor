@@ -23,6 +23,7 @@ from __future__ import annotations
 import os
 import shlex
 from pathlib import Path
+from typing import NamedTuple
 
 from devdoctor.providers._walk import (
     PROJECT_MARKER_FILES,
@@ -53,6 +54,12 @@ _SKIP_DIR_NAMES = PRUNE_DIR_NAMES | {
 _SCAN_ROOTS = (*PROJECT_ROOTS, "~/Documents")
 
 
+class _VenvCandidate(NamedTuple):
+    path: Path
+    real: Path
+    stat: os.stat_result
+
+
 class VenvProvider(Provider):
     name = "python-venvs"
     family = "python"
@@ -76,10 +83,10 @@ class VenvProvider(Provider):
         if not ids:
             return []
         # The walk and its inode dedup run in full; only the selected venvs are sized.
-        return self._entries([found for found in self._found() if str(found[1]) in ids])
+        return self._entries([found for found in self._found() if str(found.real) in ids])
 
-    def _found(self) -> list[tuple[Path, Path, os.stat_result]]:
-        found: list[tuple[Path, Path, os.stat_result]] = []
+    def _found(self) -> list[_VenvCandidate]:
+        found: list[_VenvCandidate] = []
         # Dedup by (dev, ino) instead of resolved string path: this is robust
         # on case-insensitive filesystems (APFS default) where two differently-
         # cased paths point to the same directory but resolve() preserves the
@@ -105,12 +112,12 @@ class VenvProvider(Provider):
                     continue
                 seen_inodes.add(key)
 
-                found.append((venv_dir, real, rst))
+                found.append(_VenvCandidate(venv_dir, real, rst))
         return found
 
-    def _entries(self, found: list[tuple[Path, Path, os.stat_result]]) -> list[Entry]:
+    def _entries(self, found: list[_VenvCandidate]) -> list[Entry]:
         # Sized together: the walks are independent and are most of the scan (#92).
-        sizings = size_many([real for _venv_dir, real, _rst in found])
+        sizings = size_many([candidate.real for candidate in found])
         entries: list[Entry] = []
         for (venv_dir, real, rst), sizing in zip(found, sizings, strict=True):
             size = sizing.allocated_bytes

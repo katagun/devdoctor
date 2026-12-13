@@ -44,7 +44,7 @@ class ScanStarted:
 
 @dataclass(frozen=True)
 class ProviderStarted:
-    """Emitted from the worker thread when a provider's discover() begins."""
+    """Emitted from the worker thread when a provider starts discovery."""
 
     name: str
 
@@ -240,8 +240,8 @@ def scan(
 ) -> Report:
     """Run every available provider the filters name, collect entries, filter, sort.
 
-    Providers' discover() calls run concurrently in a bounded thread pool —
-    they are I/O-bound (filesystem walks and subprocesses), so overlapping the
+    Providers run concurrently in a bounded thread pool. Discovery is
+    I/O-bound (filesystem walks and subprocesses), so overlapping the
     blocking waits is a real speedup on machines with large model/Docker caches.
     Results are re-assembled in the original provider order after the parallel
     phase, so the output is byte-for-byte identical to a serial scan: `entries`
@@ -265,8 +265,10 @@ def scan(
     callback is logged and ignored (spec §3).
 
     ``selection`` holds the namespaced ids a web cleanup selected: each provider
-    builds only its share of them (``discover_selected``), and a provider with
-    none is not run.
+    returns its share via ``discover_selected``, and a provider with none is not run.
+    Providers without a selective implementation filter a full discovery.
+    A selection always disables containment and coverage. Hiding a selected
+    child would lose its id, and partial totals cannot describe disk coverage.
     """
     started_at = datetime.now(UTC)
     # Freeze the set (and order) of available providers up front; availability
@@ -311,7 +313,7 @@ def scan(
             per_provider.append(result.timing)
 
     entries = _reconcile_shared_usage(entries)
-    if contain:
+    if contain and selection is None:
         # Totals are whole-scan totals: full containment, whatever the view shows (§6.3).
         per_provider = _recompute_provider_totals(
             per_provider, contain_worktree_contents(entries, ScanFilters())
@@ -340,7 +342,7 @@ def scan(
         diagnostics=diagnostics,
     )
 
-    if filters.is_unfiltered:
+    if filters.is_unfiltered and selection is None:
         # One short `df` call. The list of what is missing costs a walk and is opt-in (#81).
         report.coverage = coverage.summarise(entries, Path.home())
     else:

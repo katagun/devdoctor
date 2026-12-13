@@ -11,7 +11,7 @@ from starlette.testclient import TestClient
 
 from devdoctor import coverage
 from devdoctor.discovery import ProviderFinished, ProviderStarted, ScanStarted
-from devdoctor.types import ProviderTiming
+from devdoctor.types import ProviderTiming, SnapshotKind
 from devdoctor.web.app import build_app
 from tests.conftest import FakeShell
 from tests.web.sse_server import run_server
@@ -376,8 +376,17 @@ def test_scan_route_reports_progress_to_the_hub(tmp_path, monkeypatch) -> None:
 @pytest.mark.parametrize("second_path", ["/api/scan", "/api/disk/coverage"])
 async def test_concurrent_requests_share_unfiltered_discovery(tmp_path, monkeypatch, second_path):
     """Two identical full scans used to run at once and slow each other about 5x."""
-    from devdoctor.web import routes_scan
+    from devdoctor.web import routes_scan, scan_coalescer
 
+    # A second request has joined only once it waits on the leader's future.
+    joined = threading.Event()
+
+    class ObservedFuture(scan_coalescer.Future):
+        def result(self, timeout=None):
+            joined.set()
+            return super().result(timeout)
+
+    monkeypatch.setattr(scan_coalescer, "Future", ObservedFuture)
     sock, port = _bind_loopback_socket()
     home = tmp_path / "home"
     home.mkdir()
@@ -411,7 +420,7 @@ async def test_concurrent_requests_share_unfiltered_discovery(tmp_path, monkeypa
             try:
                 assert await asyncio.to_thread(entered.wait, 10)
                 second = asyncio.create_task(c.get(second_path, timeout=15))
-                await asyncio.sleep(0.3)  # the second request reaches the server and joins
+                assert await asyncio.to_thread(joined.wait, 10), "the second scan did not join"
             finally:
                 release.set()
                 one = await first
@@ -427,7 +436,10 @@ async def test_concurrent_requests_share_unfiltered_discovery(tmp_path, monkeypa
     assert len(writes) == 1
 
 
-async def test_scan_started_before_cleanup_cannot_restore_dashboard_summary(tmp_path, monkeypatch):
+@pytest.mark.parametrize("refresh_while_pending", [False, True])
+async def test_scan_started_before_cleanup_cannot_restore_saved_state(
+    tmp_path, monkeypatch, refresh_while_pending
+):
     from devdoctor.web import routes_scan
 
     sock, port = _bind_loopback_socket()
@@ -437,22 +449,35 @@ async def test_scan_started_before_cleanup_cannot_restore_dashboard_summary(tmp_
 
     def gated_scan(*args, **kwargs):
         report = real_scan(*args, **kwargs)
-        scanned.set()
-        assert release.wait(10), "test did not release the scan"
+        if not scanned.is_set():
+            scanned.set()
+            assert release.wait(10), "test did not release the scan"
         return report
 
     monkeypatch.setattr(routes_scan.discovery, "scan", gated_scan)
     with run_server(app, sock):
         async with AsyncClient(base_url=f"http://127.0.0.1:{port}") as client:
-            pending = asyncio.create_task(client.get("/api/scan", timeout=15))
+            url = "/api/scan?snapshot=true&snapshot_min_interval_ms=86400000"
+            pending = asyncio.create_task(client.get(url, timeout=15))
             try:
                 assert await asyncio.to_thread(scanned.wait, 10), "scan never reached storage"
                 app.state.disk_dashboard_cache.invalidate(app.state.storage)
+                if refresh_while_pending:
+                    # A refresh must not join the pre-cleanup scan.
+                    fresh = await client.get(url, timeout=5)
+                    assert fresh.status_code == 200
             finally:
                 release.set()
                 result = await pending
 
             assert result.status_code == 200
-            assert (await client.get("/api/dashboard/disk-summary")).json() is None
-            assert (await client.get("/api/scan")).status_code == 200
+            storage = app.state.storage
+            if not refresh_while_pending:
+                assert (await client.get("/api/dashboard/disk-summary")).json() is None
+                assert not storage.list_disk_snapshots(kind=SnapshotKind.AUTO)
+                fresh = await client.get(url)
+                assert fresh.status_code == 200
             assert (await client.get("/api/dashboard/disk-summary")).json() is not None
+            [saved] = storage.list_disk_snapshots(kind=SnapshotKind.AUTO)
+            assert saved.scanned_at == fresh.json()["scanned_at"]
+            assert saved.scanned_at != result.json()["scanned_at"]

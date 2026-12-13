@@ -103,9 +103,14 @@ def test_a_selection_measures_its_workspace_and_skips_the_plugin_note(
     assert any("duplicate copies" in note for note in full.diagnostics)
 
     selective = TerraformProvider(FakeShell(), index=ProjectArtifactIndex())
-    assert selective.discover_selected(frozenset({str(dev)})) == [
-        e for e in everything if e.id == str(dev)
-    ]
+    for ids in (
+        frozenset(),
+        frozenset({str(dev)}),
+        frozenset({str(dev), str(prod)}),
+        frozenset({"/nope"}),
+        frozenset({str(prod), "/nope"}),
+    ):
+        assert selective.discover_selected(ids) == [e for e in everything if e.id in ids]
     # The note measures every workspace's plugins; a cleanup's re-check never shows it.
     assert selective.diagnostics == []
 

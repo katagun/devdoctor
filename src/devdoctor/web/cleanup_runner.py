@@ -96,7 +96,7 @@ class CleanupRunner:
                 if affected_providers and self.invalidate_dashboard is not None:
                     # Even an interrupted or failed command can change what a scan finds.
                     try:
-                        self.invalidate_dashboard()
+                        await asyncio.to_thread(self.invalidate_dashboard)
                     except Exception:
                         logger.warning("cleanup: failed to clear dashboard summary", exc_info=True)
             free_after = cleanup_audit.free_bytes()

@@ -1,13 +1,14 @@
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from threading import Lock
 
 from devdoctor.storage.base import StorageBackend
-from devdoctor.types import Report
 
 
 class DiskDashboardCache:
-    """Prevent an overlapping scan from restoring a summary after cleanup."""
+    """Protect dashboard summaries and automatic snapshots from stale scans."""
 
     def __init__(self) -> None:
         self._lock = Lock()
@@ -17,10 +18,11 @@ class DiskDashboardCache:
         with self._lock:
             return self._generation
 
-    def write(self, storage: StorageBackend, report: Report, generation: int) -> None:
+    @contextmanager
+    def writing(self, generation: int) -> Iterator[bool]:
+        """Serialize the generation check and both writes with cleanup invalidation."""
         with self._lock:
-            if generation == self._generation:
-                storage.write_disk_dashboard_summary(report)
+            yield generation == self._generation
 
     def invalidate(self, storage: StorageBackend) -> None:
         with self._lock:

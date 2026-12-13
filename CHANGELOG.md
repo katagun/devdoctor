@@ -11,6 +11,9 @@ See [RELEASING.md](RELEASING.md) for the release process.
 
 ### Fixed
 
+- A scan that finishes after cleanup can no longer save outdated results to
+  automatic snapshots or delay the next snapshot. A new scan after cleanup
+  starts fresh even while the previous scan is finishing. (#158)
 - Recursive path cleanup checks for Git repositories during the scan and
   again after confirmation. A blocked target protects the whole entry.
 - Workload plans count each memory target once, exclude browser inspection
@@ -174,8 +177,8 @@ offering cleanup.
 - **Starting a web cleanup re-checks only what you selected.** Before a job
   starts, the server confirms each selected entry against the disk. It used to
   re-run the entry's whole provider, so one `node_modules` folder re-sized all
-  267 on the reference machine (about 58 s). Providers still find their
-  candidates on disk as before, but measure only the selected ones.
+  267 on the reference machine (about 58 s). Providers with selective discovery
+  measure only the chosen candidates. Other providers filter their full results.
 - **A wedged Docker daemon no longer hangs the scan.** `docker system df` blocks
   for as long as the daemon does; each Docker query is now bounded at 60 s and
   reports a diagnostic instead. (#92)
