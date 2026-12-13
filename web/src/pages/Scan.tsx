@@ -11,15 +11,11 @@ import { DomainToolTabs } from "@/components/DomainToolTabs";
 import { SparklineBar } from "@/components/SparklineBar";
 import { NavIcon } from "@/components/NavIcon";
 import { ScanProgressLine } from "@/components/ScanProgressLine";
-import { useScan } from "@/hooks/useScan";
-import { useProviders } from "@/hooks/useProviders";
+import { useDiskScan } from "@/hooks/useDiskScan";
 import { useScanProgress } from "@/hooks/useScanProgress";
-import { useSelectedProviders } from "@/hooks/useSelectedProviders";
-import { cadenceMs, useSettings } from "@/hooks/useSettings";
 import { useCountdown } from "@/hooks/useCountdown";
 import { useScanETA } from "@/hooks/useScanETA";
 import { countNoun, formatReclaimEstimate, humanBytes, RiskValue, timeAgo } from "@/lib/format";
-import { diskProviderParam, diskScanReady } from "@/lib/providerFilters";
 import { filterByAge, filterByRisk, formatCoverage, partitionByMinSize } from "@/lib/scanRows";
 
 const NO_ROWS: CacheTableRow[] = [];
@@ -61,27 +57,8 @@ export default function Scan() {
   const [activeAge, setActiveAge] = useState<string>("any");
   const minAgeDays = AGE_CHIPS.find((c) => c.key === activeAge)?.minDays ?? 0;
 
-  const { data: providers, isError: providersFailed } = useProviders();
-  const { disabled } = useSelectedProviders();
-  const providerParam = useMemo(
-    () => diskProviderParam(providers, disabled),
-    [providers, disabled],
-  );
-  const effectiveProviderParam = providerQuery ?? providerParam;
-  const scanReady =
-    providerQuery !== undefined || diskScanReady(providers, disabled, providersFailed);
-
-  const { settings } = useSettings();
-  const staleTime = cadenceMs(settings.cadence);
-  const manualOnly = settings.cadence === "manual";
-
-  const { data, isLoading, error, refetch, isFetching } = useScan({
-    provider: effectiveProviderParam,
-    staleTime,
-    refetchOnMount: !manualOnly,
-    snapshotMinIntervalMs: staleTime,
-    enabled: scanReady,
-  });
+  const { scan, ready: scanReady, settings } = useDiskScan(providerQuery);
+  const { data, isLoading, error, refetch, isFetching } = scan;
 
   const eta = useScanETA();
   const remainingMs = useCountdown(eta?.etaMs ?? null, isFetching);

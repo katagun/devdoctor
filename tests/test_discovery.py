@@ -780,3 +780,15 @@ def test_reconciliation_reads_hardlink_records_linearly(monkeypatch):
     assert result.shared_bytes == 255
     assert result.reclaimable_bytes == 1
     assert lookups <= 2 * len(records)
+
+
+def test_selection_keeps_worktree_contents_and_omits_disk_coverage():
+    ids = frozenset(
+        {
+            "git-worktrees:/p/wt/feature",
+            "node-project-dependencies:/p/wt/feature/node_modules",
+        }
+    )
+    report = _worktree_scan(selection=ids)
+    assert {entry.id for entry in report.entries} == ids
+    assert report.coverage is None

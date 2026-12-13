@@ -1234,6 +1234,7 @@ def test_discover_selected_is_discover_narrowed_to_the_selection(app, projects):
     for pick in (
         frozenset(),
         frozenset({str(done.path)}),
+        frozenset({str(done.path), "/nope"}),
         frozenset({str(wip.path)}),
         frozenset(ids),
         frozenset({"/nope"}),
@@ -1244,10 +1245,12 @@ def test_discover_selected_is_discover_narrowed_to_the_selection(app, projects):
 
 def test_an_unselected_worktree_is_never_inspected(app, projects):
     done, wip = _one_integrated_one_not(app, projects)
-    shell = RecordingShell()
-    GitWorktreeProvider(shell).discover_selected(frozenset({str(done.path)}))
-    touched = [argv for argv, _env in shell.calls if str(wip.path) in " ".join(argv)]
-    assert touched == []
+    for chosen, other in ((done, wip), (wip, done)):
+        shell = RecordingShell()
+        [entry] = GitWorktreeProvider(shell).discover_selected(frozenset({str(chosen.path)}))
+        assert entry.id == str(chosen.path)
+        assert any(str(chosen.path) in argv for argv, _env in shell.calls)
+        assert not any(str(other.path) in " ".join(argv) for argv, _env in shell.calls)
 
 
 def test_discover_selected_mtime_matches_discover_when_a_sibling_head_is_unreadable(app, projects):

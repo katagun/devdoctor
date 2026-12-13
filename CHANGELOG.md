@@ -9,8 +9,13 @@ See [RELEASING.md](RELEASING.md) for the release process.
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-12
+
 ### Fixed
 
+- A scan that finishes after cleanup can no longer save outdated results to
+  automatic snapshots or delay the next snapshot. A new scan after cleanup
+  starts fresh even while the previous scan is finishing. (#158)
 - Recursive path cleanup checks for Git repositories during the scan and
   again after confirmation. A blocked target protects the whole entry.
 - Workload plans count each memory target once, exclude browser inspection
@@ -174,8 +179,8 @@ offering cleanup.
 - **Starting a web cleanup re-checks only what you selected.** Before a job
   starts, the server confirms each selected entry against the disk. It used to
   re-run the entry's whole provider, so one `node_modules` folder re-sized all
-  267 on the reference machine (about 58 s). Providers still find their
-  candidates on disk as before, but measure only the selected ones.
+  267 on the reference machine (about 58 s). Providers with selective discovery
+  measure only the chosen candidates. Other providers filter their full results.
 - **A wedged Docker daemon no longer hangs the scan.** `docker system df` blocks
   for as long as the daemon does; each Docker query is now bounded at 60 s and
   reports a diagnostic instead. (#92)
@@ -629,7 +634,8 @@ offering cleanup.
 - **Supply-chain hardening** — third-party GitHub Actions are pinned to commit
   SHAs, and CodeQL plus Dependabot keep code and dependencies under watch.
 
-[Unreleased]: https://github.com/katagun/devdoctor/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/katagun/devdoctor/compare/v0.7.1...HEAD
+[0.7.1]: https://github.com/katagun/devdoctor/releases/tag/v0.7.1
 [0.7.0]: https://github.com/katagun/devdoctor/releases/tag/v0.7.0
 [0.6.0]: https://github.com/katagun/devdoctor/releases/tag/v0.6.0
 [0.5.0]: https://github.com/katagun/devdoctor/releases/tag/v0.5.0

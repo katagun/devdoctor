@@ -59,9 +59,8 @@ def guard_deletions(entry: Entry, *sizings: SizeResult) -> Entry:
 
 
 class Provider(ABC):
-    """Base class for all providers. A Provider's single job is to discover
-    entries. Execution is handled uniformly by cleanup.run against
-    entry.recipe — providers do not execute their own recipes.
+    """Providers discover entries with discover() or re-check a selection with
+    discover_selected(). The cleanup engine executes their typed actions.
     """
 
     name: ClassVar[str]
@@ -74,9 +73,9 @@ class Provider(ABC):
 
     def __init__(self, shell: Shell) -> None:
         self._shell = shell
-        # Human-readable notes accumulated during discover(): paths the sizer
+        # Human-readable notes accumulated during discovery: paths the sizer
         # skipped, discovery commands that failed, etc. discovery.scan drains
-        # these into Report.diagnostics after calling discover(). A fresh
+        # these into Report.diagnostics after either discovery method. A fresh
         # provider instance is built per scan, so this never leaks across scans.
         self.diagnostics: list[str] = []
 
