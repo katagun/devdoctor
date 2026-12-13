@@ -9,6 +9,40 @@ See [RELEASING.md](RELEASING.md) for the release process.
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-13
+
+### Added
+
+- Run `devdoctor capabilities --json` to discover CLI commands and options.
+  The CLI now supports memory scans and workload planning, disk and memory
+  snapshots, dashboard summaries, settings and the activity timeline. The
+  local API describes its requests and responses at `/openapi.json`. (#241)
+- Preview cleanup by entry ID from the CLI or API. A plan ID lets DevDoctor
+  reject a changed proposal before execution. Automation clients can poll
+  for prompts, confirm or cancel a job, and retrieve its saved outcome. (#241)
+- Scans report OpenClaw task databases, OpenCode cached tools, and Codex
+  visualizations, shell snapshots and imported resources as advice only. (#239)
+
+### Changed
+
+- OpenClaw retention reports separate session history, reset archives and
+  deleted archives by age. When DevDoctor can identify the profile and agent,
+  it suggests a matching OpenClaw dry run. DevDoctor leaves the files in place. (#240)
+- The base CLI now includes Pydantic for shared validation. The web server
+  still requires the `web` extra. (#241)
+- Updated web dependencies and build tooling, including Electron 45.7,
+  jsdom 31 and TypeScript 7 for type checking. (#193, #194, #195, #228, #229, #230)
+
+### Fixed
+
+- A failed SQLite audit write no longer hides a completed memory action’s
+  result. The JSON CLI reports database errors in a structured response. (#241)
+
+### Security
+
+- Updated the locked version of `filelock` to 4.3.0 for the optional
+  Hugging Face and development dependencies. (#208)
+
 ## [0.8.0] - 2026-12-13
 
 ### Added
@@ -649,7 +683,8 @@ offering cleanup.
 - **Supply-chain hardening** — third-party GitHub Actions are pinned to commit
   SHAs, and CodeQL plus Dependabot keep code and dependencies under watch.
 
-[Unreleased]: https://github.com/katagun/devdoctor/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/katagun/devdoctor/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/katagun/devdoctor/releases/tag/v0.9.0
 [0.8.0]: https://github.com/katagun/devdoctor/releases/tag/v0.8.0
 [0.7.1]: https://github.com/katagun/devdoctor/releases/tag/v0.7.1
 [0.7.0]: https://github.com/katagun/devdoctor/releases/tag/v0.7.0
