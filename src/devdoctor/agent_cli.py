@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import sqlite3
 from collections.abc import Sequence
 from typing import Any
 
@@ -34,7 +35,7 @@ class AgentGroup(click.Group):
     def invoke(self, ctx: click.Context) -> Any:
         try:
             return super().invoke(ctx)
-        except (click.ClickException, OSError, ValueError) as exc:
+        except (click.ClickException, OSError, sqlite3.Error, ValueError) as exc:
             error = exc if isinstance(exc, click.ClickException) else click.ClickException(str(exc))
             if not ctx.meta.get("json"):
                 raise error from None

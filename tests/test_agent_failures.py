@@ -289,3 +289,14 @@ def test_task_disk_text_truncation_and_scope_change(capsys):
     assert (
         "No measured change" in text and "Use --details" in text and "overlap count after" in text
     )
+
+
+def test_corrupt_sqlite_returns_structured_cli_error(tmp_path):
+    shell = FakeShell()
+    database = tmp_path / "store.sqlite3"
+    invoke(shell, "settings", "--storage-backend", "sqlite", "--sqlite-path", str(database))
+    database.write_text("damaged")
+    error = invoke(shell, "snapshots", code=1)["error"]
+    assert error["code"] == 1
+    assert "database" in error["message"].lower()
+    assert database.read_text() == "damaged"
