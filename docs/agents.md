@@ -29,6 +29,10 @@ scan reads local metadata. The agent client may send the returned summary to
 its model. For full details, open the Disk page or run `devdoctor scan` in
 your local terminal.
 
+If Claude Code reports `Unknown command: /devdoctor`, check that the whole
+skill directory is installed and start a normal session. In the client pilot,
+Claude Code 2.1.133 did not load this user skill with `--bare`.
+
 ## Open recommendations in DevDoctor
 
 When asked to review your suggestions, use the port shown by the running
@@ -45,6 +49,11 @@ largest findings per provider. The link holds an opaque token and lasts up to
 15 minutes while that DevDoctor instance is running. If it expires or the
 findings change, create a fresh one. Start a stopped UI with
 `devdoctor serve --port 8731` and use the new instance's port.
+
+The review command needs access to the running UI on `127.0.0.1`. A sandbox
+can allow the scan while blocking this connection. If the UI is already running,
+give the user the review command to run in their terminal. Keep their network
+restrictions in place.
 
 The user chooses what to include, answers the usual prompts, and confirms
 in DevDoctor. Advice and dangerous entries in an agent review are guidance

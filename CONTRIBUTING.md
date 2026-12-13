@@ -71,6 +71,16 @@ A pre-commit hook config is included; enable it with
 `uv run --extra dev pre-commit install` to catch lint/format issues before you
 commit.
 
+### Testing coding agents
+
+The default pytest suite runs the terminal reference against the installed
+CLI and a temporary local server. CI requires 100% line and branch coverage
+for the Python package and the portable skill's diagnostic script.
+
+The [client pilot](tests/agent_pilot/README.md) runs the same workflow through
+real Codex, Claude Code, OpenCode and Pi binaries with scripted model responses.
+Run it explicitly when changing skill discovery, redaction or review links.
+
 ### Measuring scan time
 
 A scan's time is almost entirely directory sizing, so it grows with every
