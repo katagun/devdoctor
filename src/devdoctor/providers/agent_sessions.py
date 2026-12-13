@@ -6,12 +6,10 @@ groups them into fixed age buckets: one entry per bucket, never one per
 session. A bucket's age is its newest member, so ``--older-than 90d`` selects
 exactly the buckets whose every member is at least 90 days old.
 
-Buckets younger than the retention floor are dangerous and advice only; buckets
-at or beyond it are reclaimable, with one delete action per member. Ids are the
-bucket alone ("90-180d"); discovery prefixes the provider name. The floor
-defaults to 90 days and can be raised or lowered with
-``DEVDOCTOR_SESSION_RETENTION_DAYS``, never below 30. Bucket edges never move,
-so an entry's id is stable across scans and snapshots line up.
+Codex and Claude Code offer buckets at or beyond the retention floor, with
+one delete action per member. The default is 90 days, configurable through
+``DEVDOCTOR_SESSION_RETENTION_DAYS`` with a 30 day minimum. OpenClaw and
+OpenCode only report history. Bucket edges stay fixed for stable snapshot ids.
 """
 
 from __future__ import annotations
@@ -27,6 +25,7 @@ from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
 
+from devdoctor.providers import _openclaw
 from devdoctor.providers.base import Provider, _stat_kwargs, guard_deletions
 from devdoctor.sizer import SizeResult, allocated_bytes, size_many
 from devdoctor.types import (
@@ -76,6 +75,12 @@ class SessionRecord:
     directory_size: SizeResult | None = None
 
 
+def _age_bucket(mtime: float, now: float) -> tuple[int, int | None]:
+    # A timestamp in the future belongs in the youngest bucket.
+    days = max(0.0, (now - mtime) / SECONDS_PER_DAY)
+    return next(bucket for bucket in BUCKETS if bucket[1] is None or days < bucket[1])
+
+
 def _bucket_id(lower: int, upper: int | None) -> str:
     return f"{lower}-{upper}d" if upper is not None else f"{lower}d+"
 
@@ -107,14 +112,7 @@ def bucket_entries(
     floor = retention_floor_days()
     grouped: dict[tuple[int, int | None], list[SessionRecord]] = {b: [] for b in BUCKETS}
     for record in records:
-        age_days = (clock - record.mtime) / SECONDS_PER_DAY
-        for lower, upper in BUCKETS:
-            if age_days >= lower and (upper is None or age_days < upper):
-                grouped[(lower, upper)].append(record)
-                break
-        else:
-            # Touched in the future: as young as it gets.
-            grouped[BUCKETS[0]].append(record)
+        grouped[_age_bucket(record.mtime, clock)].append(record)
 
     entries: list[Entry] = []
     stat_kwargs = _stat_kwargs(root)
@@ -193,13 +191,7 @@ def _sqlite_files(db: Path, db_stat: os.stat_result) -> Iterator[tuple[Path, os.
 def _count_by_bucket(mtimes: Iterable[float], now: float) -> dict[tuple[int, int | None], int]:
     counts = dict.fromkeys(BUCKETS, 0)
     for mtime in mtimes:
-        age_days = (now - mtime) / SECONDS_PER_DAY
-        for lower, upper in BUCKETS:
-            if age_days >= lower and (upper is None or age_days < upper):
-                counts[(lower, upper)] += 1
-                break
-        else:
-            counts[BUCKETS[0]] += 1
+        counts[_age_bucket(mtime, now)] += 1
     return counts
 
 
@@ -483,11 +475,112 @@ class OpenCodeSessionsProvider(Provider):
         return mtimes
 
 
+# --- OpenClaw ---------------------------------------------------------------
+
+# Strip the suffix first so a trajectory and its transcript share one age.
+_OPENCLAW_SUFFIX = re.compile(
+    r"\.(?:trajectory-path\.json|(?:trajectory\.)?jsonl"
+    r"(?:\.(?:deleted|reset)\.\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}(?:\.\d{3})?Z)?)\Z"
+)
+_OPENCLAW_STEM = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}(?:-topic-[A-Za-z0-9.!~*'()_%+-]*)?")
+_OPENCLAW_ADVICE = (
+    "OpenClaw may still use this history. File age cannot establish inactivity. "
+    "Preview retention with openclaw sessions cleanup --dry-run in the matching profile."
+)
+
+
+class OpenClawSessionsProvider(Provider):
+    name = "openclaw-sessions"
+    family = "agent-sessions"
+    description = "OpenClaw transcript and trajectory files by age, plus agent databases"
+    platforms = ("darwin", "linux")
+    risk = Risk.DANGEROUS
+    details = (
+        "Groups related transcript and trajectory files by their newest modification time. "
+        "Reports agent databases and legacy indexes separately. Reads only metadata. "
+        "All ages are advice only, even past the session retention floor."
+    )
+
+    def discover(self) -> list[Entry]:
+        now = time.time()
+        entries: list[Entry] = []
+        for agent in _openclaw.agent_directories():
+            sessions = agent / "sessions"
+            if _real_dir(sessions):
+                entries.extend(self._history(sessions, now))
+                index = sessions / "sessions.json"
+                if (st := _regular_file(index)) is not None:
+                    entries.append(
+                        _openclaw.history_entry(
+                            self.name,
+                            index,
+                            {index: st},
+                            label=f"OpenClaw session index · {agent.name}",
+                            advice=_OPENCLAW_ADVICE,
+                        )
+                    )
+            db = agent / "agent" / "openclaw-agent.sqlite"
+            if _real_dir(db.parent) and (st := _regular_file(db)) is not None:
+                entries.append(
+                    _openclaw.history_entry(
+                        self.name,
+                        db,
+                        dict(_sqlite_files(db, st)),
+                        label=f"OpenClaw agent database · {agent.name}",
+                        advice="The database can include other agent state. " + _OPENCLAW_ADVICE,
+                    )
+                )
+        return entries
+
+    def _history(self, directory: Path, now: float) -> list[Entry]:
+        try:
+            paths = sorted(directory.iterdir())
+        except OSError:
+            self._note_skipped([directory])
+            return []
+
+        groups: dict[str, dict[Path, os.stat_result]] = {}
+        skipped: list[Path] = []
+        for path in paths:
+            suffix = _OPENCLAW_SUFFIX.search(path.name)
+            if suffix is None:
+                continue
+            stem = path.name[: suffix.start()]
+            if not _OPENCLAW_STEM.fullmatch(stem):
+                continue
+            try:
+                st = path.lstat()
+            except OSError:
+                skipped.append(path)
+                continue
+            if stat_mod.S_ISREG(st.st_mode):
+                groups.setdefault(stem, {})[path] = st
+        self._note_skipped(skipped)
+
+        buckets: dict[tuple[int, int | None], dict[Path, os.stat_result]] = {b: {} for b in BUCKETS}
+        for files in groups.values():
+            newest = max(st.st_mtime for st in files.values())
+            buckets[_age_bucket(newest, now)].update(files)
+        return [
+            _openclaw.history_entry(
+                self.name,
+                directory,
+                files,
+                bucket=_bucket_id(*bucket),
+                label=f"OpenClaw history · {directory.parent.name} · {_bucket_words(*bucket)}",
+                advice=_OPENCLAW_ADVICE,
+            )
+            for bucket, files in buckets.items()
+            if files
+        ]
+
+
 __all__ = [
     "BUCKETS",
     "ClaudeCodeSessionsProvider",
     "CodexRuntimeStateProvider",
     "CodexSessionsProvider",
+    "OpenClawSessionsProvider",
     "OpenCodeSessionsProvider",
     "SessionRecord",
     "bucket_entries",

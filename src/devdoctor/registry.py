@@ -11,6 +11,7 @@ from devdoctor.providers.agent_sessions import (
     ClaudeCodeSessionsProvider,
     CodexRuntimeStateProvider,
     CodexSessionsProvider,
+    OpenClawSessionsProvider,
     OpenCodeSessionsProvider,
 )
 from devdoctor.providers.base import PathProvider, Provider
@@ -91,6 +92,7 @@ _CLASS_PROVIDERS: list[type[Provider]] = [
     LargeFilesProvider,
     LMStudioProvider,
     OllamaProvider,
+    OpenClawSessionsProvider,
     OpenCodeSessionsProvider,
     NodeModulesProvider,
     NuGetCacheProvider,

@@ -70,6 +70,7 @@
 <tr><td><code>openclaw-gateway-logs</code></td><td>Gateway service logs, dated structured logs, and numbered archives in known OpenClaw log directories. Advice only.</td></tr>
 <tr><td><code>openclaw-node-compile-cache</code></td><td>OpenClaw's state-directory and namespaced Node compile caches on macOS and Linux, sized for advice only</td></tr>
 <tr><td><code>openclaw-npm-plugin-packages</code></td><td>OpenClaw's managed npm plugin packages and dependencies on macOS and Linux, sized for advice only</td></tr>
+<tr><td><code>openclaw-sessions</code></td><td>Transcript and trajectory files by age, legacy session indexes and agent databases. Advice only.</td></tr>
 <tr><td><code>openclaw-transcript-backups</code></td><td>OpenClaw's legacy transcript-repair backups, one advice-only entry per agent's sessions directory</td></tr>
 <tr><td><code>opencode-sessions</code></td><td>OpenCode's session database with read-only age counts from the legacy <code>session</code> or newer <code>session_v2</code> table</td></tr>
 <tr><td><code>opencode-logs</code></td><td>OpenCode diagnostic logs, sized for advice only on macOS and Linux</td></tr>
@@ -113,6 +114,11 @@ devdoctor scan --provider codex-desktop-component-data --json</code></pre>
 <h2>Check OpenClaw npm plugin packages</h2>
 <pre><code>devdoctor scan --provider openclaw-npm-plugin-packages --json</code></pre>
 <p>DevDoctor measures the managed <code>npm/</code> store under <code>OPENCLAW_STATE_DIR</code> when set, or checks <code>.openclaw</code> and <code>.openclaw-*</code> under <code>OPENCLAW_HOME</code> or your home directory. One advice-only entry per store includes the legacy shared <code>npm/node_modules</code> and current per-plugin projects under <code>npm/projects</code>. Files shared by hard links within a store are counted once. Generic project dependency cleanup skips the managed stores because OpenClaw loads plugins from them. <a href="https://docs.openclaw.ai/plugins/dependency-resolution">OpenClaw plugin dependency resolution</a></p>
+
+<h2>Check OpenClaw session history</h2>
+<pre><code>devdoctor scan --provider openclaw-sessions --json</code></pre>
+<p>DevDoctor reads file metadata under <code>OPENCLAW_STATE_DIR</code> or the standard <code>.openclaw</code> and <code>.openclaw-*</code> profiles under <code>OPENCLAW_HOME</code> or your home directory. Within each agent's <code>sessions/</code> directory, the newest modification time among a transcript, its reset or deleted archives, and adjacent trajectory and pointer files determines their age group. DevDoctor never follows pointers. It measures <code>sessions.json</code> and <code>agent/openclaw-agent.sqlite</code> separately, including WAL and SHM files. Database sizes can include other agent state.</p>
+<p>No age group offers deletion. File age cannot show whether a session is active. Use <code>openclaw sessions cleanup --dry-run</code> in the matching profile to preview OpenClaw's own retention decisions. See <a href="https://docs.openclaw.ai/concepts/session">OpenClaw session storage</a> and <a href="https://docs.openclaw.ai/cli/sessions">session maintenance</a>.</p>
 
 <h2>Check OpenClaw transcript backups</h2>
 <pre><code>devdoctor scan --provider openclaw-transcript-backups --json</code></pre>
