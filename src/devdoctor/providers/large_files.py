@@ -171,7 +171,7 @@ def _human(n: int) -> str:
         if n < _UNIT_STEP:
             return f"{n:.0f}{unit}" if unit == "B" else f"{n:.1f}{unit}"
         n = int(n / _UNIT_STEP)
-    return f"{n}TB"
+    return f"{n}PB"
 
 
 __all__ = ["LargeFilesProvider"]

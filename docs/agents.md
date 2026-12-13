@@ -73,6 +73,55 @@ and worktrees can contribute. The user can run the comparison with
 The rest of this page describes direct CLI use. The portable skill offers
 read-only diagnosis, task disk comparison, and local cleanup review.
 
+## Drive DevDoctor from an agent
+
+Run `devdoctor capabilities --json` to discover commands, arguments and flags.
+Each command accepts `--json` after the command name. Keep raw reports local.
+Paths, process names, command arguments and diagnostic text can identify projects.
+
+```bash
+devdoctor providers --json
+devdoctor scan --json
+devdoctor clean --entry-id "$ID" --json
+```
+
+Copy `ID` verbatim from `entries[].id`. Pass values as separate arguments.
+Show the human the proposed actions, estimates, skipped entries and diagnostics.
+For one approved entry listed in `requires_approval`, use the returned `plan_id`
+as `PLAN`. The following command performs the approved cleanup.
+
+```bash
+devdoctor clean --entry-id "$ID" --plan-id "$PLAN" --approve "$ID" --execute --yes --json
+```
+
+Repeat `--entry-id` for each selected entry and `--approve` for each required
+approval. If the user approves fewer entries, preview the narrower selection.
+Use the same risk flags for both calls. DevDoctor checks the new proposal
+against the preview. A plan ID tracks proposed actions and metadata.
+It grants no permission and cannot detect every file content change.
+
+## Drive cleanup over HTTP
+
+Start `devdoctor serve --no-browser --json` with the web extra. Read the URL
+from stdout, wait for `GET /api/health` and fetch `GET /openapi.json` for the
+installed schemas. Keep the service on loopback. It has no authentication.
+
+Send `POST /api/clean/plan` with `{"entry_ids":["ID"]}`. After review, send
+`POST /api/clean/jobs` with the same selection and flags plus `plan_id` and
+`"transport":"poll"`. Poll `GET /api/clean/jobs/{job_id}` with a short delay.
+An active job has `pending` set to null while working.
+
+For a `prompt` event, post the current `entry_id` and `choice` (`y` or `n`)
+to the job's `/answer` endpoint. For `awaiting_confirm`, review the final
+plan and post `{"confirmed":true}` to `/confirm` only after approval.
+Use `/cancel` to stop. An unanswered polling decision expires after 15 minutes.
+
+On HTTP 409, check the current job or repeat the preview. When `state` is
+`finished`, inspect `audit` for outcomes and measured space changes. Finished
+jobs remain available across restarts while the same store retains the audit.
+If a request times out or the record is missing, check history before retrying
+any operation that could change data.
+
 ## Capabilities
 
 - `devdoctor scan --json` — **read-only**. Never deletes, moves, or modifies
@@ -81,8 +130,7 @@ read-only diagnosis, task disk comparison, and local cleanup review.
   before assuming a provider exists on the machine.
 - `devdoctor recipe` — emits a fully commented-out cleanup script. The safe
   way to propose a cleanup for a human to review.
-- `devdoctor clean` (no flags) — preview only. Zero prompts, zero shell
-  calls. Safe to run to show the human what *would* happen.
+- `devdoctor clean` (no flags) — preview only. Discovery probes may run. No cleanup actions run. Safe to run to show the human what *would* happen.
 - `devdoctor clean --execute` — **destructive**. Requires a human decision
   (see rules below). Never run unsupervised.
 - `devdoctor serve` — local web UI on loopback. Do not expose it; do not
@@ -125,8 +173,8 @@ read-only diagnosis, task disk comparison, and local cleanup review.
 
 ## Safety model in one paragraph
 
-Preview by default; the plan prints before anything runs; risk tiers gate
-execution (safe auto-approvable, reclaimable always prompted, dangerous
+Preview by default. Risk tiers gate execution (safe auto-approvable,
+reclaimable requires approval, dangerous
 skipped unless `--allow-dangerous`); cleanup actions are typed deletions or
 argv commands, never shell strings; every run is recorded in the shared
 history log. Full version: [Safety model](safety-model.md).

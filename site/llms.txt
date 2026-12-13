@@ -15,6 +15,7 @@ nothing leaves the machine.
   - Docs for agents: https://github.com/katagun/devdoctor/blob/main/docs/agents.md
 - Full text of all of the above in one file: llms-full.txt
 - Install from this repository or its GitHub release assets: https://github.com/katagun/devdoctor/releases/latest
+- Discover installed operations with `devdoctor capabilities --json` or `GET /openapi.json` on the loopback server. Preview exact IDs with `clean --entry-id ID --json` or `POST /api/clean/plan`. Obtain human approval before execution.
 - Provider check: `devdoctor providers`, then `devdoctor scan --provider <id> --json`.
 - CLI: `devdoctor scan` (read-only), `devdoctor clean` (preview unless
   `--execute`), `devdoctor recipe` (commented-out script), `devdoctor serve`

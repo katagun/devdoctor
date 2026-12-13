@@ -6,7 +6,7 @@ from importlib import resources
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Mount
@@ -16,11 +16,14 @@ from starlette.types import Scope
 from devdoctor import __version__
 from devdoctor.config import load_app_settings
 from devdoctor.logging_config import configure_logging
+from devdoctor.memory.service import MemoryRequestError
 from devdoctor.ports import Shell
 from devdoctor.storage import build_storage
+from devdoctor.web import models
 from devdoctor.web.cleanup_reviews import CleanupReviews
 from devdoctor.web.disk_dashboard_cache import DiskDashboardCache
 from devdoctor.web.middleware import HostHeaderMiddleware
+from devdoctor.web.routes_agent import router as agent_router
 from devdoctor.web.routes_clean import router as clean_router
 from devdoctor.web.routes_dashboard import router as dashboard_router
 from devdoctor.web.routes_disk_usage import router as disk_usage_router
@@ -97,6 +100,13 @@ def build_app(
     # DevDoctor is local-only. Newer FastAPI versions enable native telemetry
     # when providers are available, and can read exporter settings from the environment.
     app = FastAPI(
+        responses={
+            400: {"model": models.APIError | models.DetailError},
+            403: {"model": models.APIError},
+            404: {"model": models.APIError | models.DetailError},
+            409: {"model": models.APIError | models.DetailError},
+            422: {"model": models.DetailError},
+        },
         title="DevDoctor",
         version=__version__,
         telemetry={
@@ -107,6 +117,11 @@ def build_app(
             "auto_configure": False,
         },
     )
+
+    @app.exception_handler(MemoryRequestError)
+    async def memory_error(request: Request, exc: MemoryRequestError) -> JSONResponse:
+        return JSONResponse(status_code=exc.status_code, content={"detail": str(exc)})
+
     app.add_middleware(HostHeaderMiddleware, allowed_hosts=allowed_hosts)
     app.state.shell = shell
     app.state.app_settings = load_app_settings()
@@ -125,6 +140,7 @@ def build_app(
     app.state.scan_coalescer = ScanCoalescer()
 
     # /api routers — subsequent tasks attach additional routers the same way.
+    app.include_router(agent_router)
     app.include_router(scan_router)
     app.include_router(dashboard_router)
     app.include_router(history_router)
@@ -133,7 +149,7 @@ def build_app(
     app.include_router(memory_router)
     app.include_router(settings_router)
 
-    @app.get(f"{API_PREFIX}/health")
+    @app.get(f"{API_PREFIX}/health", response_model=models.HealthInfo)
     def health() -> dict[str, bool | str]:
         return {"ok": True, "app": "DevDoctor", "version": app.version}
 

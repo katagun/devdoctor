@@ -35,6 +35,20 @@
 <h2>CLI contract for agents</h2>
 <p>The portable skill offers read-only diagnosis, task disk comparison, and local cleanup review. The rest of this page describes direct CLI use.</p>
 
+<h2>Drive DevDoctor from an agent</h2>
+<p>Run <code>devdoctor capabilities --json</code> to discover commands, arguments and flags. Each command accepts <code>--json</code> after the command name. Keep raw reports local. Paths, process names, command arguments and diagnostic text can identify projects.</p>
+<pre><code>devdoctor providers --json
+devdoctor scan --json
+devdoctor clean --entry-id &quot;$ID&quot; --json</code></pre>
+<p>Copy <code>ID</code> verbatim from <code>entries[].id</code>. Pass values as separate arguments. Show the human the proposed actions, estimates, skipped entries and diagnostics. For one approved entry listed in <code>requires_approval</code>, use the returned <code>plan_id</code> as <code>PLAN</code>. The following command performs the approved cleanup.</p>
+<pre><code>devdoctor clean --entry-id &quot;$ID&quot; --plan-id &quot;$PLAN&quot; --approve &quot;$ID&quot; --execute --yes --json</code></pre>
+<p>Repeat <code>--entry-id</code> for each selected entry and <code>--approve</code> for each required approval. If the user approves fewer entries, preview the narrower selection. Use the same risk flags for both calls. DevDoctor checks the new proposal against the preview. A plan ID tracks proposed actions and metadata. It grants no permission and cannot detect every file content change.</p>
+<h2>Drive cleanup over HTTP</h2>
+<p>Start <code>devdoctor serve --no-browser --json</code> with the web extra. Read the URL from stdout, wait for <code>GET /api/health</code> and fetch <code>GET /openapi.json</code> for the installed schemas. Keep the service on loopback. It has no authentication.</p>
+<p>Send <code>POST /api/clean/plan</code> with <code>{"entry_ids":["ID"]}</code>. After review, send <code>POST /api/clean/jobs</code> with the same selection and flags plus <code>plan_id</code> and <code>"transport":"poll"</code>. Poll <code>GET /api/clean/jobs/{job_id}</code> with a short delay. An active job has <code>pending</code> set to null while working.</p>
+<p>For a <code>prompt</code> event, post the current <code>entry_id</code> and <code>choice</code> (<code>y</code> or <code>n</code>) to the job's <code>/answer</code> endpoint. For <code>awaiting_confirm</code>, review the final plan and post <code>{"confirmed":true}</code> to <code>/confirm</code> only after approval. Use <code>/cancel</code> to stop. An unanswered polling decision expires after 15 minutes.</p>
+<p>On HTTP 409, check the current job or repeat the preview. When <code>state</code> is <code>finished</code>, inspect <code>audit</code> for outcomes and measured space changes. Finished jobs remain available across restarts while the same store retains the audit. If a request times out or the record is missing, check history before retrying any operation that could change data.</p>
+
 <h2>Capabilities</h2>
 <ul>
 <li><code>devdoctor scan --json</code> — <b>read-only</b>. Safe unsupervised, on any schedule.</li>

@@ -58,6 +58,22 @@ devdoctor serve --port 8731 --no-browser
 
 ## API (all under `/api`, loopback only)
 
+Fetch `GET /openapi.json` for the request, response, error and event schemas.
+`GET /api/capabilities` returns the installed version and command tree.
+The scan routes support `older_than=90d` and `sort=age`. Duplicate searches
+accept `min_size=100M`. To avoid recording a memory observation use
+`GET /api/memory?record=false`.
+
+For task measurements, post `workspace` and optional `worktrees` and
+`shared_providers` to `/api/task-disk/baseline`. Post the returned `baseline`
+and the same `workspace` to `/api/task-disk/compare` for a path-redacted report.
+
+Preview exact entry IDs using `POST /api/clean/plan`. Submit the selection
+and `plan_id` to `POST /api/clean/jobs`. The default transport uses server-sent
+events. Set `transport` to `poll` to read pending decisions and the final
+audit through `GET /api/clean/jobs/{job_id}`. See the agent guide for the
+approval sequence.
+
 Disk:
 
 - `GET /api/health` — liveness probe (the desktop shell waits on this).

@@ -196,20 +196,38 @@ def iter_cleanup_events(report: Report, opts: CleanupOpts) -> Generator[CleanupE
             yield EntryResolved(_to_result(e, state, selections))
         return
 
+    confirmed = yield _confirmation(selections, approved)
+    if not confirmed:
+        yield from _resolve_aborted(selections)
+        return
+
+    yield from _iter_execute(selections, skip_missing=opts.skip_missing_paths)
+
+
+def _confirmation(
+    selections: list[tuple[Entry, SelectionState]], approved: list[Entry]
+) -> ConfirmRequired:
     total_bytes = estimated_reclaimable_bytes(approved)
     unknown_entries = sum(e.reclaimable_bytes is None for e in approved)
-    confirmed = yield ConfirmRequired(
+    return ConfirmRequired(
         approved=approved,
         total_bytes=total_bytes,
         unknown_entries=unknown_entries,
         plan=_build_plan(selections),
         skipped=_build_skipped(selections),
     )
-    if not confirmed:
-        yield from _resolve_aborted(selections)
-        return
 
-    yield from _iter_execute(selections, skip_missing=opts.skip_missing_paths)
+
+def preview(report: Report, opts: CleanupOpts) -> ConfirmRequired:
+    """Simulate accepting each offered entry without entering the execution phase."""
+    choices = _iter_selection(_select_candidates(report, opts), opts)
+    try:
+        next(choices)
+        while True:
+            choices.send("y")
+    except StopIteration as done:
+        selections: list[tuple[Entry, SelectionState]] = done.value
+    return _confirmation(selections, [e for e, state in selections if state == "approved"])
 
 
 def _iter_selection(
@@ -552,7 +570,7 @@ def run(
                 event = gen.send(_verify_entry(verify, event.entry))
             elif isinstance(event, ExecuteStep):
                 event = gen.send(run_step(shell, event.argv))
-            elif isinstance(event, EntryResolved):
+            else:  # EntryResolved is the final variant of CleanupEvent.
                 results.append(event.result)
                 event = next(gen)
     except StopIteration:
@@ -587,7 +605,7 @@ async def run_async(
                 event = gen.send(await answer_verify(verify, event.entry))
             elif isinstance(event, ExecuteStep):
                 event = gen.send(await run_line(event.argv))
-            elif isinstance(event, EntryResolved):
+            else:  # EntryResolved is the final variant of CleanupEvent.
                 results.append(event.result)
                 event = next(gen)
     except StopIteration:

@@ -2,12 +2,9 @@ from __future__ import annotations
 
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, RootModel
 
-from devdoctor.types import Risk
-
-StorageBackendInfo = Literal["filesystem", "sqlite"]
-MemoryConsumerKindInfo = Literal["app", "process", "browser", "electron", "docker", "llm", "other"]
+from devdoctor.types import ProviderTiming, Risk
 
 
 class RecipeRequest(BaseModel):
@@ -18,38 +15,23 @@ class RecipeResponse(BaseModel):
     script: str
 
 
-class ProviderInfo(BaseModel):
-    id: str
-    name: str
-    family: str
-    description: str
-    risk: Literal["safe", "reclaimable", "dangerous"]
-    platforms: list[str]
-    available: bool
-    required_binary: str | None
-    kind: Literal["class", "yaml"]
-    origin: Literal["builtin", "manifest"]
-    reason_if_unavailable: str | None = None
-    # Provider details — populated per kind. Class providers set `details`;
-    # YAML (PathProvider) sets the three path/recipe fields.
-    details: str | None = None
-    raw_paths: list[str] | None = None
-    resolved_paths: list[str] | None = None
-    recipe_template: list[str] | None = None
-
-
 class CleanupReviewCreate(BaseModel):
     providers: list[Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9-]{0,63}$")]] = Field(
         min_length=1, max_length=6
     )
 
 
-class CleanJobCreate(BaseModel):
+class PlanRequest(BaseModel):
     # Upper bound guards against a pathological request; a real scan never
     # produces anywhere near this many entries.
     entry_ids: list[str] = Field(min_length=1, max_length=10_000)
     yes_safe: bool = False
     allow_dangerous: bool = False
+
+
+class CleanJobCreate(PlanRequest):
+    transport: Literal["sse", "poll"] = "sse"
+    plan_id: str | None = Field(default=None, pattern="^[a-f0-9]{64}$")
     review_token: str | None = Field(default=None, max_length=32)
 
 
@@ -139,221 +121,311 @@ class DiskDashboardSummaryInfo(BaseModel):
     unknown_reclaimable_entries: int = 0
 
 
-class SystemMemoryInfo(BaseModel):
-    total_bytes: int
-    available_bytes: int
-    used_bytes: int
-    swap_used_bytes: int | None
-    compressed_bytes: int | None
-    pressure: Literal["ok", "warn", "critical", "unknown"]
+class DeleteActionInfo(BaseModel):
+    kind: Literal["delete_path"]
+    path: str
+    recursive: bool
 
 
-class MemoryConsumerInfo(BaseModel):
-    id: str
-    pid: int | None
-    parent_pid: int | None
-    name: str
-    kind: MemoryConsumerKindInfo
-    rss_bytes: int
-    private_bytes: int | None
-    command: str | None
-    children: list[MemoryConsumerInfo] = Field(default_factory=list)
+class CommandInfo(BaseModel):
+    kind: Literal["command"]
+    argv: list[str]
 
 
-class MemoryActionInfo(BaseModel):
-    id: str
-    kind: Literal[
-        "inspect_browser",
-        "discard_tabs",
-        "stop_container",
-        "stop_service",
-        "quit_app",
-        "terminate_process",
-    ]
-    label: str
-    target_id: str
-    process_name: str | None = None
-    estimated_bytes: int | None
-    risk: Literal["safe", "reclaimable", "dangerous"]
-
-
-class MemoryActionExecuteRequest(BaseModel):
-    id: str
-    kind: Literal[
-        "inspect_browser",
-        "discard_tabs",
-        "stop_container",
-        "stop_service",
-        "quit_app",
-        "terminate_process",
-    ]
-    target_id: str
-    process_name: str | None = None
-    label: str | None = None
-    estimated_bytes: int | None = Field(default=None, ge=0)
-    risk: Literal["safe", "reclaimable", "dangerous"] | None = None
-    confirmed: bool = False
-
-
-class MemoryActionExecuteResultInfo(BaseModel):
-    action_id: str
-    status: Literal["ok", "error", "unsupported"]
+class AdviceInfo(BaseModel):
+    kind: Literal["advice"]
     message: str
 
 
-class MemorySuggestionInfo(BaseModel):
-    id: str
-    title: str
+class PlanRow(BaseModel):
+    entry_id: str
+    provider: str
+    label: str
+    path: str | None
+    mtime: float | None
+    risk: Risk
+    estimate_bytes: int | None
+    actions: list[DeleteActionInfo | CommandInfo | AdviceInfo]
+    covers: list[str]
+
+
+class SkippedRow(BaseModel):
+    entry_id: str
     reason: str
-    estimated_bytes: int | None
-    confidence: Literal["low", "medium", "high"]
-    actions: list[MemoryActionInfo] = Field(default_factory=list)
 
 
-class MemoryProviderTotalInfo(BaseModel):
+class PlanInfo(BaseModel):
+    plan_id: str
+    plan: list[PlanRow]
+    skipped: list[SkippedRow]
+    estimated_reclaimable_bytes: int
+    unknown_entries: int
+    requires_approval: list[str]
+
+
+class PreviewInfo(PlanInfo):
+    diagnostics: list[str]
+    skipped_paths: list[str]
+
+
+class ConfirmationInfo(PlanInfo):
+    summary: str
+
+
+class EntryInfo(BaseModel):
     id: str
-    name: str
-    kind: Literal["browser", "electron", "docker", "llm", "app", "process"]
-    selected: bool
-    rss_bytes: int
-    consumer_count: int
+    provider: str
+    label: str
+    path: str | None
+    size_bytes: int
+    footprint_bytes: int | None
+    reclaimable_bytes: int | None
+    shared_bytes: int
+    apparent_bytes: int | None
+    usage_explicit: bool
+    mtime: float | None
+    risk: Risk
+    recipe: list[str]
+    actions: list[DeleteActionInfo | CommandInfo | AdviceInfo]
+    uid: int | None
+    gid: int | None
+    mode: int | None
+    owner: str | None
+    group: str | None
+    perms: str | None
+    covers: list[str]
 
 
-class MemoryReportInfo(BaseModel):
+class CoverageSummary(BaseModel):
+    used_bytes: int
+    classified_bytes: int
+    ratio: float | None
+    unclassified: list[UnclassifiedPathInfo] | None
+    skipped: int
+    skipped_paths: list[str]
+
+
+class ReportInfo(BaseModel):
+    schema_version: int
+    kind: Literal["auto", "manual"]
     scanned_at: str
+    started_at: str | None
+    duration_ms: int | None
     hostname: str
     platform: str
-    system: SystemMemoryInfo
-    consumers: list[MemoryConsumerInfo]
-    provider_totals: list[MemoryProviderTotalInfo] = Field(default_factory=list)
-    suggestions: list[MemorySuggestionInfo] = Field(default_factory=list)
-
-
-class MemoryObservationMetaInfo(BaseModel):
-    id: str
-    scanned_at: str
-    pressure: Literal["ok", "warn", "critical", "unknown"]
-    total_bytes: int
-    available_bytes: int
-    used_bytes: int
-    swap_used_bytes: int | None
-    compressed_bytes: int | None
-    top_consumer_name: str | None
-    top_consumer_kind: MemoryConsumerKindInfo | None
-    top_consumer_rss_bytes: int | None
-    suggestion_count: int
-
-
-class MemoryHistoryInfo(BaseModel):
-    observations: list[MemoryObservationMetaInfo]
-
-
-class MemorySnapshotCreate(BaseModel):
-    note: str | None = None
-
-
-class MemorySnapshotMetaInfo(BaseModel):
-    name: str
-    created_at: str
-    scanned_at: str
     note: str | None
-    pressure: Literal["ok", "warn", "critical", "unknown"]
     total_bytes: int
-    available_bytes: int
+    total_footprint_bytes: int
+    total_reclaimable_bytes: int
+    total_shared_bytes: int
+    unknown_reclaimable_entries: int
+    entry_count: int
+    per_provider: list[ProviderTiming]
+    entries: list[EntryInfo] | None
+    skipped_paths: list[str]
+    diagnostics: list[str]
+    coverage: CoverageSummary | None
+
+
+class ReviewToken(BaseModel):
+    token: str
+
+
+class ReviewInfo(BaseModel):
+    providers: list[str]
+    entries: list[EntryInfo]
+    partial: bool
+
+
+class PromptInfo(BaseModel):
+    entry_id: str
+    label: str
+    risk: Risk
+    size_bytes: int
+    footprint_bytes: int | None
+    reclaimable_bytes: int | None
+    shared_bytes: int
+    recipe: list[str]
+
+
+class PromptEvent(BaseModel):
+    event: Literal["prompt"]
+    data: PromptInfo
+
+
+class ConfirmationEvent(BaseModel):
+    event: Literal["awaiting_confirm"]
+    data: ConfirmationInfo
+
+
+class ResultInfo(BaseModel):
+    entry_id: str
+    status: Literal["ok", "skipped", "error", "dry_run"]
+    freed_bytes: int
+    message: str | None
+    bytes_verified: bool
+    estimate_unknown: bool
+
+
+class RefreshInfo(BaseModel):
+    providers: list[str]
+    entries: list[EntryInfo]
+    started_at: str | None
+    removed_paths: list[str]
+
+
+class DoneInfo(BaseModel):
+    results: list[ResultInfo]
+    estimated_reclaimed_bytes: int
+    bytes_verified: bool
+    free_before_bytes: int | None
+    free_after_bytes: int | None
+    free_space_lagged: bool
+    cancelled: bool = False
+    provider_refresh: RefreshInfo | None = None
+
+
+class StartInfo(BaseModel):
+    entry_id: str
+    cmd: str
+
+
+class ProgressInfo(BaseModel):
+    entry_id: str
+    stream: str
+    chunk: str
+
+
+class JobErrorInfo(BaseModel):
+    code: str
+    message: str
+    provider_refresh: RefreshInfo | None = None
+
+
+class StartEvent(BaseModel):
+    event: Literal["execute_start"]
+    data: StartInfo
+
+
+class ProgressEvent(BaseModel):
+    event: Literal["execute_progress"]
+    data: ProgressInfo
+
+
+class ResultEvent(BaseModel):
+    event: Literal["execute_result"]
+    data: ResultInfo
+
+
+class DoneEvent(BaseModel):
+    event: Literal["done"]
+    data: DoneInfo
+
+
+class ErrorEvent(BaseModel):
+    event: Literal["job_error"]
+    data: JobErrorInfo
+
+
+class JobEvent(
+    RootModel[
+        Annotated[
+            PromptEvent
+            | ConfirmationEvent
+            | StartEvent
+            | ProgressEvent
+            | ResultEvent
+            | DoneEvent
+            | ErrorEvent,
+            Field(discriminator="event"),
+        ]
+    ]
+):
+    """Event name paired with the decoded JSON data from a cleanup stream."""
+
+
+class AuditRow(BaseModel):
+    entry_id: str
+    provider: str | None
+    label: str | None
+    path: str | None
+
+
+class AuditPlan(AuditRow):
+    estimate_bytes: int | None
+    risk: Risk
+    actions: list[str]
+
+
+class AuditResult(AuditRow):
+    status: str
+    freed_bytes: int
+    message: str | None
+    bytes_verified: bool
+
+
+class AuditInfo(BaseModel):
+    schema_version: int = 1
+    type: Literal["cleanup"]
+    at: str
+    outcome: str
+    source: Literal["cli", "web"]
+    job_id: str | None
+    plan: list[AuditPlan]
+    results: list[AuditResult]
+    total_freed_bytes: int
+    total_estimated_reclaimed_bytes: int
+    bytes_verified: bool
+    free_before_bytes: int | None
+    free_after_bytes: int | None
+    error: str | None = None
+
+
+class ActiveJob(BaseModel):
+    job_id: str
+    state: Literal["active"]
+    pending: PromptEvent | ConfirmationEvent | None
+
+
+class FinishedJob(BaseModel):
+    job_id: str
+    state: Literal["finished"]
+    audit: AuditInfo
+
+
+class HistoryEvent(BaseModel, extra="allow"):
+    """Older audit records and snapshot or memory activity."""
+
+    type: str
+    at: str
+
+
+class HistoryInfo(BaseModel):
+    events: list[AuditInfo | HistoryEvent]
+
+
+class DiskUsageInfo(BaseModel):
+    mount: str
+    total_bytes: int
     used_bytes: int
-    top_consumer_name: str | None
-    top_consumer_kind: MemoryConsumerKindInfo | None
-    top_consumer_rss_bytes: int | None
+    free_bytes: int
 
 
-class MemorySnapshotInfo(BaseModel):
-    name: str
-    created_at: str
-    note: str | None
-    report: MemoryReportInfo
+class ErrorInfo(BaseModel):
+    code: str
+    message: str | None = None
+    ids: list[str] | None = None
 
 
-class MemorySnapshotDiffInfo(BaseModel):
-    before: MemorySnapshotMetaInfo
-    after: MemorySnapshotMetaInfo
-    available_delta_bytes: int
-    used_delta_bytes: int
-    swap_delta_bytes: int | None
-    compressed_delta_bytes: int | None
-    top_consumer_deltas: list[dict[str, object]]
-    added_suggestion_ids: list[str]
-    removed_suggestion_ids: list[str]
+class APIError(BaseModel):
+    error: ErrorInfo
 
 
-class MemorySourceInfo(BaseModel):
-    id: str
-    name: str
-    kind: Literal["system", "process", "docker", "llm", "browser"]
-    status: Literal["available", "unavailable", "planned"]
-    description: str
-    detail: str | None = None
+class DetailError(BaseModel):
+    detail: str | list[dict[str, object]]
 
 
-class MemoryProviderInfo(BaseModel):
-    id: str
-    name: str
-    kind: Literal["browser", "electron", "docker", "llm", "app", "process"]
-    status: Literal["available", "unavailable", "planned"]
-    description: str
-    detail: str | None = None
-    consumer_kinds: list[MemoryConsumerKindInfo]
-
-
-class MemoryWorkloadInfo(BaseModel):
-    id: str
-    label: str
-    kind: Literal["llm", "docker", "browser", "developer", "custom"]
-    required_bytes: int
-    description: str
-
-
-class MemoryPlanRequest(BaseModel):
-    workload_id: str | None = None
-    custom_label: str | None = None
-    custom_required_bytes: int | None = Field(default=None, ge=1)
-    safety_margin_bytes: int | None = Field(default=None, ge=0)
-    providers: list[str] | None = None
-
-
-class MemoryPlanActionInfo(BaseModel):
-    suggestion_id: str
-    action_id: str
-    label: str
-    estimated_bytes: int | None
-    risk: Literal["safe", "reclaimable", "dangerous"]
-    confidence: Literal["low", "medium", "high"]
-
-
-class MemoryPlanInfo(BaseModel):
-    workload: MemoryWorkloadInfo
-    fits_now: bool
-    required_bytes: int
-    available_bytes: int
-    os_reserve_bytes: int
-    safety_margin_bytes: int
-    usable_bytes: int
-    deficit_bytes: int
-    planned_reclaim_bytes: int
-    remaining_deficit_bytes: int
-    actions: list[MemoryPlanActionInfo]
-
-
-class AppSettingsInfo(BaseModel):
-    storage_backend: StorageBackendInfo
-    data_dir: str
-    sqlite_path: str
-    available_backends: list[StorageBackendInfo]
-
-
-class AppSettingsPatch(BaseModel):
-    storage_backend: StorageBackendInfo | None = None
-    data_dir: str | None = None
-    sqlite_path: str | None = None
-
-
-_RISK_VALUES: set[str] = {r.value for r in Risk}
+class HealthInfo(BaseModel):
+    ok: bool
+    app: str
+    version: str
