@@ -3,12 +3,12 @@ import { ArrowUpRight } from "lucide-react";
 import type { SnapshotMeta } from "@/hooks/useSnapshots";
 import { diskProviderHref } from "@/lib/dashboard";
 import { formatAbsTime, humanBytes } from "@/lib/format";
-import { snapshotGrowth } from "@/lib/snapshotGrowth";
+import { snapshotGrowth, type GrowthRow, type RecurringCache } from "@/lib/snapshotGrowth";
 
 export function SnapshotGrowth({ snapshots }: { snapshots: SnapshotMeta[] }) {
   const growth = snapshotGrowth(snapshots);
   if (!growth) return null;
-  const { recent, rows } = growth;
+  const { recent, rows, recurring } = growth;
   const first = recent[0];
   const last = recent[recent.length - 1];
   return (
@@ -19,22 +19,56 @@ export function SnapshotGrowth({ snapshots }: { snapshots: SnapshotMeta[] }) {
           {recent.length} snapshots on {last.hostname} · {formatAbsTime(first.scanned_at)} – {formatAbsTime(last.scanned_at)}
         </p>
       </div>
-      <table className="w-full text-left tabular-nums">
+      {rows.length > 0 && <GrowthTable recent={recent} rows={rows} />}
+      {recurring.length > 0 && (
+        <section aria-label="Recurring caches" className="space-y-2">
+          <h3 className="text-text text-[12px] font-medium">Recurring caches</h3>
+          <p className="text-text-dim leading-relaxed">
+            These caches shrank and grew back at least twice. Each drop and rise was at least
+            1 MiB, and each rise restored at least half the drop.
+          </p>
+          <GrowthTable recent={recent} rows={recurring} recurring />
+        </section>
+      )}
+      <p className="text-text-dim leading-relaxed">
+        Only providers with a positive size in every snapshot appear here. Each chart uses its own scale.
+        Open a provider to scan its current files.
+      </p>
+    </section>
+  );
+}
+
+function GrowthTable({ recent, rows, recurring = false }: {
+  recent: SnapshotMeta[];
+  rows: GrowthRow[] | RecurringCache[];
+  recurring?: boolean;
+}) {
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full min-w-[520px] table-fixed text-left tabular-nums">
+        <colgroup>
+          <col className="w-[38%]" />
+          <col className="w-[15%]" />
+          <col className="w-[15%]" />
+          <col className="w-[17%]" />
+          <col className="w-[15%]" />
+        </colgroup>
         <thead className="text-[10px] text-text-muted">
           <tr>
             <th className="py-2 font-normal">Provider</th>
             <th className="px-3 font-normal">Trend</th>
-            <th className="px-3 text-right font-normal">Increases</th>
+            <th className="px-3 text-right font-normal">{recurring ? "Cycles" : "Increases"}</th>
             <th className="px-3 text-right font-normal">Latest size</th>
-            <th className="text-right font-normal">Net growth</th>
+            <th className="text-right font-normal">{recurring ? "Last refill" : "Net growth"}</th>
           </tr>
         </thead>
         <tbody>
-          {rows.map(({ name, samples, growth, increases }) => {
+          {rows.map((row) => {
+            const { name, samples } = row;
             const peak = Math.max(...samples);
             return (
               <tr key={name} className="border-y border-border-subtle">
-                <th scope="row" className="py-3 pr-1 font-medium">
+                <th scope="row" className="py-3 pr-1 font-medium break-words">
                   <Link
                     to={diskProviderHref(name)}
                     title={`Scan ${name} now`}
@@ -59,18 +93,18 @@ export function SnapshotGrowth({ snapshots }: { snapshots: SnapshotMeta[] }) {
                     ))}
                   </div>
                 </td>
-                <td className="px-3 text-right text-text-dim">{increases} of {samples.length - 1}</td>
+                <td className="px-3 text-right text-text-dim">
+                  {"cycles" in row ? row.cycles : `${row.increases} of ${samples.length - 1}`}
+                </td>
                 <td className="px-3 text-right text-text">{humanBytes(samples[samples.length - 1])}</td>
-                <td className="text-right font-medium text-risk-reclaim">+{humanBytes(growth)}</td>
+                <td className="text-right font-medium text-risk-reclaim">
+                  +{humanBytes("lastRegrowth" in row ? row.lastRegrowth : row.growth)}
+                </td>
               </tr>
             );
           })}
         </tbody>
       </table>
-      <p className="text-text-dim leading-relaxed">
-        Shows the largest increases in disk footprint among providers measured in every snapshot.
-        Each chart uses its own scale. Open a provider to scan its current files.
-      </p>
-    </section>
+    </div>
   );
 }

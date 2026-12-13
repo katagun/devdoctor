@@ -50,3 +50,36 @@ describe("snapshot growth", () => {
     expect(snapshotGrowth(samples)?.rows[0].samples).toEqual([3, 4, 5, 6, 7, 8, 9]);
   });
 });
+
+describe("recurring caches", () => {
+  const mib = 1024 ** 2;
+  function history(sizes: (number | null)[], name = "pip-cache") {
+    return sizes.map((size, i) =>
+      snapshot(i + 1, { [name]: size === null ? null : size * mib }),
+    ).reverse();
+  }
+
+  it("finds repeated regrowth even with no net increase", () => {
+    const result = snapshotGrowth(history([12, 2, 8, 1, 4, 12]));
+    expect(result?.rows).toEqual([]);
+    expect(result?.recurring).toEqual([{
+      name: "pip-cache", samples: [12, 2, 8, 1, 4, 12].map(n => n * mib),
+      cycles: 2, lastRegrowth: 11 * mib,
+    }]);
+  });
+
+  it("counts a gradual drop and rise as one cycle and handles plateaus", () => {
+    const sizes = [10, 8, 2, 2, 6, 1, 4];
+    expect(snapshotGrowth(history(sizes, "go-caches"))?.recurring[0].cycles).toBe(2);
+    expect(snapshotGrowth(history(sizes, "pnpm-store"))?.recurring[0].lastRegrowth).toBe(3 * mib);
+    expect(snapshotGrowth(history([10, 7, 2, 4, 6, 9, 11]))?.recurring).toEqual([]);
+  });
+
+  it("requires two substantial recoveries and complete cache measurements", () => {
+    expect(snapshotGrowth(history([10, 2, 5, 1, 10]))).toBeNull();
+    expect(snapshotGrowth(history([10, 9.5, 10, 9.5, 10]))).toBeNull();
+    expect(snapshotGrowth(history([10, 2, 10, 1, 10], "openclaw-sessions"))).toBeNull();
+    expect(snapshotGrowth(history([10, 2, 10, null, 10]))).toBeNull();
+    expect(snapshotGrowth(history([10, 2, 10, 0, 10]))).toBeNull();
+  });
+});

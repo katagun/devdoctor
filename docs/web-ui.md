@@ -44,6 +44,12 @@ devdoctor serve --port 8731 --no-browser
   including only providers with a positive measured size in each. The count
   shows how often the size increased between scans. Open a provider to inspect
   it on Disk. Reading the trends uses saved data and starts no scan.
+  **Recurring caches** lists up to five caches that shrank and refilled
+  at least twice within the same window, ranked by the last qualifying rise.
+  Each drop and rise must reach 1 MiB and the rise must recover at least
+  half the drop. A zero or missing measurement excludes the provider because
+  an incomplete scan can look like an empty cache. The trend alone cannot
+  tell whether cleanup caused the drop.
 - **Settings** — app preferences (also `GET` / `PATCH /api/settings`).
 
 ## API (all under `/api`, loopback only)

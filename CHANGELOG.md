@@ -11,6 +11,9 @@ See [RELEASING.md](RELEASING.md) for the release process.
 
 ### Added
 
+- Snapshots highlights caches that repeatedly shrink and refill, even when
+  their final footprint is unchanged. Open a cache to inspect it on Disk.
+
 - `openclaw-sessions` reports transcript and trajectory files by age, with
   separate sizes for session indexes and agent databases. All entries are
   advice only. DevDoctor reads file metadata and leaves retention to OpenClaw.
