@@ -7,7 +7,6 @@ from pydantic import BaseModel
 
 from devdoctor import task_disk as disk
 from devdoctor.agent_cli import capabilities
-from devdoctor.cli import build_cli
 
 router = APIRouter(prefix="/api")
 
@@ -37,6 +36,9 @@ class Capabilities(BaseModel):
 
 @router.get("/capabilities", response_model=Capabilities)
 def describe(request: Request) -> dict[str, object]:
+    # The CLI loads the web application for serve. Inspect it only after startup.
+    from devdoctor.cli import build_cli  # noqa: PLC0415
+
     return capabilities(build_cli(request.app.state.shell))
 
 

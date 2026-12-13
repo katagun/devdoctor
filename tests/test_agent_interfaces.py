@@ -296,7 +296,7 @@ def wait_for(api, path, event):
         if status["state"] == event or (status.get("pending") or {}).get("event") == event:
             return status
         time.sleep(0.01)
-    pytest.fail(str(status))
+    return pytest.fail(str(status))
 
 
 def test_poll_timeout_has_no_side_effect(tmp_path, monkeypatch):

@@ -39,7 +39,7 @@ class AgentGroup(click.Group):
             if not ctx.meta.get("json"):
                 raise error from None
             emit({"error": {"code": error.exit_code, "message": error.format_message()}})
-            ctx.exit(error.exit_code)
+            raise click.exceptions.Exit(error.exit_code) from None
 
     def parse_args(self, ctx: click.Context, args: list[str]) -> list[str]:
         ctx.meta["json"] = "--json" in args

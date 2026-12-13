@@ -208,7 +208,7 @@ def memory_action(
                 }
             )
         except OSError as exc:
-            logger.warning("memory: failed to append audit event for action %s: %s", body.id, exc)
+            logger.warning("memory: failed to append action audit event: %s", exc)
     return MemoryActionExecuteResultInfo.model_validate(result, from_attributes=True)
 
 
