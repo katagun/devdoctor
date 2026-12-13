@@ -8,12 +8,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import cast
 
-from devdoctor import history_log
-from devdoctor.dashboard import (
-    build_disk_dashboard_summary,
-    disk_dashboard_summary_from_dict,
-    disk_dashboard_summary_to_dict,
-)
+from devdoctor import dashboard, history_log
 from devdoctor.memory import serde as memory_serde
 from devdoctor.memory.types import MemoryReport, MemorySuggestion
 from devdoctor.storage.base import (
@@ -281,8 +276,8 @@ class SQLiteStorage:
         return victims
 
     def write_disk_dashboard_summary(self, report: Report) -> None:
-        summary = build_disk_dashboard_summary(report)
-        payload_json = json.dumps(disk_dashboard_summary_to_dict(summary), sort_keys=True)
+        summary = dashboard.build_disk_dashboard_summary(report)
+        payload_json = json.dumps(dashboard.disk_dashboard_summary_to_dict(summary), sort_keys=True)
         with self._connect() as conn:
             conn.execute(
                 """
@@ -311,7 +306,7 @@ class SQLiteStorage:
         if not isinstance(payload, dict):
             return None
         try:
-            return disk_dashboard_summary_from_dict(cast(dict[str, object], payload))
+            return dashboard.disk_dashboard_summary_from_dict(cast(dict[str, object], payload))
         except (KeyError, TypeError, ValueError):
             return None
 

@@ -24,7 +24,7 @@ from devdoctor.cleanup import (
     ExecuteStep,
     PlannedEntry,
 )
-from devdoctor.discovery import ProviderFinished, ProviderStarted, ScanProgressEvent, ScanStarted
+from devdoctor.discovery import ProviderStarted, ScanProgressEvent, ScanStarted
 from devdoctor.sparse import sparse_findings
 from devdoctor.types import (
     Choice,
@@ -392,7 +392,7 @@ class CleanupPresenter:
                 self._scan_total, self._scan_done, self._scan_running = len(event.providers), 0, []
             elif isinstance(event, ProviderStarted):
                 self._scan_running.append(event.name)
-            elif isinstance(event, ProviderFinished):
+            else:  # ProviderFinished
                 self._scan_done += 1
                 if event.timing.name in self._scan_running:
                     self._scan_running.remove(event.timing.name)

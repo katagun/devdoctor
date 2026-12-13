@@ -13,6 +13,28 @@
 <h1>CLI reference</h1>
 <p class="lede">The <code>devdoctor</code> CLI. Global flag: <code>-v</code> / <code>--verbose</code> (debug logging to stderr). Sizes accept suffixes like <code>100M</code>, <code>2G</code>.</p>
 
+<h2>Machine-readable commands</h2>
+<p>Use <code>devdoctor capabilities --json</code> for the installed command tree. Add <code>--json</code> to a command to read its result from stdout. Common input and operation errors return <code>error.code</code> and <code>error.message</code>. Check the exit status as well.</p>
+<pre><code>devdoctor disk-usage --json
+devdoctor dashboard --json
+devdoctor snapshots --kind manual --json
+devdoctor snapshots &quot;$NAME&quot; --json
+devdoctor timeline --limit 20 --json
+devdoctor settings --json</code></pre>
+<p>The dashboard shows a cached web scan or null. The timeline combines audits and disk snapshots. Use <code>history JOB_ID --json</code> for one cleanup. Settings are read-only without arguments. Supplying <code>--storage-backend sqlite</code> or <code>--storage-backend filesystem</code>, <code>--sqlite-path</code> or <code>--data-dir</code> persists changes. Restart any running server to pick up CLI configuration changes.</p>
+<h2>Memory</h2>
+<pre><code>devdoctor memory scan --json
+devdoctor memory providers --json
+devdoctor memory sources --json
+devdoctor memory history --json
+devdoctor memory snapshot --note before --json
+devdoctor memory snapshots --json
+devdoctor memory snapshots &quot;$NAME&quot; --json
+devdoctor memory diff --from &quot;$BEFORE&quot; --to &quot;$AFTER&quot; --json
+devdoctor memory workloads --json
+devdoctor memory plan --workload-id &quot;$WORKLOAD&quot; --json</code></pre>
+<p>Add <code>--record</code> to save a scan observation. Repeat <code>--provider</code> to scope a scan, snapshot or plan. For a custom workload use <code>--custom-required-bytes</code> in place of <code>--workload-id</code>. After the user reviews one suggested action, pass its JSON object to <code>devdoctor memory action --action "$ACTION" --confirm --json</code>. Unsupported or failed actions return status 2.</p>
+
 <h2><code>scan</code> — read-only inventory</h2>
 <p>Prints a Rich table of all known caches, sorted by size. Never deletes anything. Prefer <code>--json</code> when piping or capturing (the table truncates).</p>
 <pre><code>devdoctor scan
@@ -55,13 +77,17 @@ devdoctor clean --execute --risk safe --provider uv-cache   # scope a run
 devdoctor clean --execute --allow-dangerous  # include dangerous (explicit opt-in)</code></pre>
 <table><tr><th>Flag</th><th>Effect</th></tr>
 <tr><td><code>--execute</code></td><td>Actually run. Without it: preview only. Refuses without <code>--yes</code> when stdin is not a terminal.</td></tr>
-<tr><td><code>--yes-safe</code></td><td>Auto-approve <code>safe</code> entries; reclaimable still prompted.</td></tr>
-<tr><td><code>--yes</code></td><td>Skip the final confirmation (plan still prints). Unattended runs also need <code>--yes-safe</code>.</td></tr>
+<tr><td><code>--yes-safe</code></td><td>Auto-approve <code>safe</code> entries; reclaimable entries require approval.</td></tr>
+<tr><td><code>--yes</code></td><td>Confirm the final plan. Entry approvals still apply.</td></tr>
 <tr><td><code>--risk</code></td><td>Include only these risks (repeatable or comma-separated).</td></tr>
 <tr><td><code>--provider</code></td><td>Run only these providers (repeatable or comma-separated).</td></tr>
 <tr><td><code>--older-than</code></td><td>Include only entries untouched for at least this long (<code>12h</code>, <code>90d</code>, <code>2w</code>, <code>6mo</code>, <code>1y</code>).</td></tr>
 <tr><td><code>--allow-dangerous</code></td><td>Offer dangerous entries too; otherwise skipped. Never pass without explicit user say-so.</td></tr></table>
 <p>Per-entry lines: <code>✓</code> done, <code>✗</code> failed (with the error), <code>-</code> skipped (with reason), <code>·</code> advice-only. Covering entries (e.g. the Time Machine all-but-newest bundle) are prompted before what they cover.</p>
+
+<h2>Exact cleanup selection</h2>
+<p>Repeat <code>--entry-id ID</code> to select scan entries. Preview with <code>clean --json</code>. The response includes <code>plan</code> with typed actions, <code>skipped</code>, <code>requires_approval</code> and <code>plan_id</code>. For a reviewed run, repeat the same selection and flags, add <code>--plan-id PLAN</code>, <code>--approve ID</code> for each required approval, and <code>--execute --yes --json</code>. A missing entry, changed plan or incomplete set of approvals stops a run bound to the preview. See the agent guide for examples.</p>
+<p>JSON execution prints an audit. Exit status 2 can indicate a usage error or failed cleanup. Status 3 indicates unanswered entries in an unbound run and 130 indicates interruption. Some actions may already have completed.</p>
 
 <h2><code>recipe</code> — reviewable cleanup script</h2>
 <pre><code>devdoctor recipe                     # all providers, to stdout

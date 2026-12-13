@@ -15,9 +15,9 @@
 
 <h2>The five guarantees</h2>
 <ol class="steps">
-<li><b>Preview by default.</b> <code>clean</code> without <code>--execute</code> prints the report and stops: zero prompts, zero shell calls. <code>scan</code> never modifies anything.</li>
-<li><b>The plan prints before anything runs.</b> With <code>--execute</code>, every entry is shown with its path, risk, estimated reclaim, and the exact command — then DevDoctor asks once before starting.</li>
-<li><b>Risk tiers gate execution.</b> <code>safe</code> entries may be auto-approved with <code>--yes-safe</code>. <code>reclaimable</code> entries are always prompted individually. <code>dangerous</code> entries are <b>skipped</b> unless <code>--allow-dangerous</code> is passed explicitly — and are usually advice-only.</li>
+<li><b>Preview by default.</b> <code>clean</code> without <code>--execute</code> prints the report and stops. Discovery probes may run. No cleanup action runs.</li>
+<li><b>Review before execution.</b> Interactive cleanup shows the plan before final confirmation. For agents, preview with <code>clean --json</code> and use <code>--plan-id</code> when confirming with <code>--yes</code>.</li>
+<li><b>Risk tiers gate execution.</b> <code>safe</code> entries may be auto-approved with <code>--yes-safe</code>. <code>reclaimable</code> entries require approval through the interactive prompt or a specific entry approval tied to a preview. <code>dangerous</code> entries are <b>skipped</b> unless <code>--allow-dangerous</code> is passed explicitly — and are usually advice-only.</li>
 <li><b>No shell.</b> Cleanup actions are typed path deletions, argv command lists, or non-executable advice. Commands never pass through a shell; paths are quoted.</li>
 <li><b>Everything is recorded.</b> Every run lands in the history log (<code>devdoctor history</code>), shared by the CLI and the web UI.</li>
 </ol>

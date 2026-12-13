@@ -42,6 +42,7 @@ _WORKSPACE = click.option(
 
 
 @task_disk.command()
+@click.option("--json", "json_out", is_flag=True)
 @_WORKSPACE
 @click.option(
     "--worktree",
@@ -59,22 +60,22 @@ _WORKSPACE = click.option(
 )
 @click.pass_context
 def baseline(
-    ctx: click.Context, workspace: Path, worktrees: tuple[Path, ...], providers: tuple[str, ...]
+    ctx: click.Context,
+    json_out: bool,
+    workspace: Path,
+    worktrees: tuple[Path, ...],
+    providers: tuple[str, ...],
 ) -> None:
     """Capture a local baseline and print its ID."""
     shell: Shell = ctx.obj["shell"]
     state_directory = load_app_settings().data_dir
-    directory = state_directory / "task-snapshots"
     try:
-        current = disk.workspace_for(shell, workspace)
-        scope = disk.TaskScope.create(current, worktrees, providers or disk.DEFAULT_CACHE_PROVIDERS)
-        reading = disk.measure(shell, current, scope, state_directory)
-        baseline_id = disk.TaskBaseline(scope, reading).save(directory)
+        baseline_id = disk.capture(shell, workspace, state_directory, worktrees, providers)
     except disk.TaskDiskError as exc:
         raise click.ClickException(str(exc)) from exc
     except OSError as exc:
         raise click.ClickException("Could not measure the workspace or save the baseline.") from exc
-    click.echo(baseline_id)
+    click.echo(json.dumps({"baseline": baseline_id}) if json_out else baseline_id)
 
 
 @task_disk.command("compare")
@@ -92,9 +93,7 @@ def compare_task(
     shell: Shell = ctx.obj["shell"]
     state_directory = load_app_settings().data_dir
     try:
-        earlier = disk.TaskBaseline.load(state_directory / "task-snapshots", baseline_id)
-        current = disk.workspace_for(shell, workspace)
-        after = disk.measure(shell, current, earlier.scope, state_directory)
+        earlier, after = disk.reread(shell, workspace, state_directory, baseline_id)
     except disk.TaskDiskError as exc:
         raise click.ClickException(str(exc)) from exc
     except OSError as exc:

@@ -3,6 +3,48 @@
 The `devdoctor` CLI. Global flag: `-v` / `--verbose` (debug logging to
 stderr). All sizes accept suffixes like `100M`, `2G`.
 
+## Machine-readable commands
+
+Use `devdoctor capabilities --json` for the installed command tree. Add `--json`
+to a command to read its result from stdout. Common input and operation errors
+return `error.code` and `error.message`. Check the exit status as well.
+
+```bash
+devdoctor disk-usage --json
+devdoctor dashboard --json
+devdoctor snapshots --kind manual --json
+devdoctor snapshots "$NAME" --json
+devdoctor timeline --limit 20 --json
+devdoctor settings --json
+```
+
+The dashboard shows a cached web scan or null. The timeline combines audits
+and disk snapshots. Use `history JOB_ID --json` for one cleanup. Settings are
+read-only without arguments. Supplying `--storage-backend sqlite` or
+`--storage-backend filesystem`, `--sqlite-path` or `--data-dir` persists
+changes. Restart any running server to pick up CLI configuration changes.
+
+## Memory
+
+```bash
+devdoctor memory scan --json
+devdoctor memory providers --json
+devdoctor memory sources --json
+devdoctor memory history --json
+devdoctor memory snapshot --note before --json
+devdoctor memory snapshots --json
+devdoctor memory snapshots "$NAME" --json
+devdoctor memory diff --from "$BEFORE" --to "$AFTER" --json
+devdoctor memory workloads --json
+devdoctor memory plan --workload-id "$WORKLOAD" --json
+```
+
+Add `--record` to save a scan observation. Repeat `--provider` to scope a scan,
+snapshot or plan. For a custom workload use `--custom-required-bytes` in place
+of `--workload-id`. After the user reviews one suggested action, pass its JSON
+object to `devdoctor memory action --action "$ACTION" --confirm --json`.
+Unsupported or failed actions return status 2.
+
 ## `devdoctor scan` — read-only inventory
 
 Prints a Rich table of all known caches, sorted by size. Never deletes
@@ -94,7 +136,7 @@ enter snapshots, scan totals or cleanup plans.
 ## `devdoctor clean` — preview by default, act with `--execute`
 
 ```bash
-devdoctor clean                      # preview: report table, no prompts, no shell calls
+devdoctor clean                      # preview only, no prompts or cleanup
 devdoctor clean --execute            # plan prints, per-entry prompts, one confirmation, then runs
 devdoctor clean --execute --yes-safe # safe entries need no per-entry prompt
 devdoctor clean --execute --yes-safe --yes   # unattended: plan still prints, no confirmation
@@ -105,8 +147,8 @@ devdoctor clean --execute --allow-dangerous  # include dangerous entries (explic
 | Flag | Effect |
 |---|---|
 | `--execute` | Actually run. Without it: preview only. Refuses without `--yes` when stdin is not a terminal. |
-| `--yes-safe` | Auto-approve `safe` entries; reclaimable still prompted. |
-| `--yes` | Skip the final confirmation (plan still prints). Unattended runs also need `--yes-safe`. |
+| `--yes-safe` | Auto-approve `safe` entries; reclaimable entries require approval. |
+| `--yes` | Confirm the final plan. Entry approvals still apply. |
 | `--risk` | Include only these risks (`safe`, `reclaimable`, `dangerous`; repeatable or comma-separated). |
 | `--provider` | Run only these providers (repeatable or comma-separated). |
 | `--older-than` | Include only entries untouched for at least this long (`12h`, `90d`, `2w`, `6mo`, `1y`). |
@@ -119,6 +161,19 @@ on macOS it calls out APFS snapshots when the measured change lags the
 estimate. Covering entries (e.g. the Time Machine all-but-newest bundle)
 are prompted before the entries they cover: approving the bundle resolves
 the covered entries as skipped without further prompts.
+
+## Exact cleanup selection
+
+Repeat `--entry-id ID` to select scan entries. Preview with `clean --json`.
+The response includes `plan` with typed actions, `skipped`, `requires_approval`
+and `plan_id`. For a reviewed run, repeat the same selection and flags, add
+`--plan-id PLAN`, `--approve ID` for each required approval, and
+`--execute --yes --json`. A missing entry, changed plan or incomplete set
+of approvals stops a run bound to the preview. See the agent guide for examples.
+
+JSON execution prints an audit. Exit status 2 can indicate a usage error or
+failed cleanup. Status 3 indicates unanswered entries in an unbound run and
+130 indicates interruption. Some actions may already have completed.
 
 ## `devdoctor recipe` — reviewable cleanup script
 

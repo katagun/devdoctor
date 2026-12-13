@@ -10,13 +10,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, cast
 
-from devdoctor import history, history_log
+from devdoctor import dashboard, history, history_log
 from devdoctor._storage import default_data_dir
-from devdoctor.dashboard import (
-    build_disk_dashboard_summary,
-    disk_dashboard_summary_from_dict,
-    disk_dashboard_summary_to_dict,
-)
 from devdoctor.memory import serde as memory_serde
 from devdoctor.memory.types import MemoryConsumer, MemoryReport, MemorySuggestion
 from devdoctor.storage.base import (
@@ -155,13 +150,16 @@ class FilesystemStorage:
         return [p.name for p in history.prune_auto_snapshots(self.snapshot_dir(), keep=keep)]
 
     def write_disk_dashboard_summary(self, report: Report) -> None:
-        summary = build_disk_dashboard_summary(report)
+        summary = dashboard.build_disk_dashboard_summary(report)
         target = self.disk_dashboard_summary_path()
         target.parent.mkdir(parents=True, exist_ok=True)
         tmp = target.with_name(target.name + ".tmp")
         try:
             tmp.write_text(
-                json.dumps(disk_dashboard_summary_to_dict(summary), indent=2, sort_keys=True) + "\n"
+                json.dumps(
+                    dashboard.disk_dashboard_summary_to_dict(summary), indent=2, sort_keys=True
+                )
+                + "\n"
             )
             os.replace(tmp, target)
         finally:
@@ -186,7 +184,7 @@ class FilesystemStorage:
             logger.warning("storage: dashboard summary %s is not a JSON object; ignoring", target)
             return None
         try:
-            return disk_dashboard_summary_from_dict(cast(dict[str, object], payload))
+            return dashboard.disk_dashboard_summary_from_dict(cast(dict[str, object], payload))
         except (KeyError, TypeError, ValueError) as exc:
             logger.warning(
                 "storage: dashboard summary %s has bad shape (%s); ignoring", target, exc

@@ -10,14 +10,22 @@ from sse_starlette.sse import EventSourceResponse
 from starlette.responses import JSONResponse, Response
 
 from devdoctor import discovery, registry
+from devdoctor.operations import UnknownEntries, scan_selection
+from devdoctor.planning import preview_data
 from devdoctor.ports import Shell
-from devdoctor.providers.base import Provider
 from devdoctor.providers.git_worktrees import GitWorktreeProvider
 from devdoctor.types import CleanupOpts, Report, ScanFilters, ShellResult
+from devdoctor.web import models
 from devdoctor.web.cleanup_reviews import CleanupReviews
 from devdoctor.web.cleanup_runner import CleanupRunner
 from devdoctor.web.disk_dashboard_cache import DiskDashboardCache
-from devdoctor.web.models import CleanJobCreate, CleanupReviewCreate, ConfirmAnswer, PromptAnswer
+from devdoctor.web.models import (
+    CleanJobCreate,
+    CleanupReviewCreate,
+    ConfirmAnswer,
+    PlanRequest,
+    PromptAnswer,
+)
 from devdoctor.web.runner_registry import JobInProgressError
 from devdoctor.web.subprocess_stream import OnChunk, run_argv_streaming
 
@@ -29,49 +37,6 @@ STEP_TIMEOUT_S = 30 * 60.0
 # How long a new job waits for its page to open the event stream before it is
 # cancelled: a tab reloaded during the re-scan never comes back for it.
 SUBSCRIBE_GRACE_S = 60.0
-
-
-def _owning_providers(entry_ids: list[str], providers: list[Provider]) -> frozenset[str] | None:
-    """The providers named by the ``"{provider}:{id}"`` prefix of every selected id.
-
-    ``None`` when any id has no such prefix. That only affects whether
-    ``coverage.summarise`` runs on the scan (a filtered scan skips it); every provider
-    still gets only its share of ``entry_ids``, and an unattributable id has no share
-    anywhere, so it is reported unknown without any provider running.
-    """
-    names = {provider.name for provider in providers}
-    owners: set[str] = set()
-    for entry_id in entry_ids:
-        owner = next((name for name in names if entry_id.startswith(f"{name}:")), None)
-        if owner is None:
-            return None
-        owners.add(owner)
-    return frozenset(owners) if owners else None
-
-
-def _scan_selection(shell: Shell, entry_ids: list[str]) -> Report:
-    """The current state of the selected entries.
-
-    Each owning provider finds its candidates fresh and measures only the selected
-    ones (``discover_selected``). Still blocking, so the route runs it on a worker
-    thread.
-    """
-    providers_list = registry.load_providers(shell)
-    # Uncontained: this scan establishes current state for the selection, so every id
-    # a filtered view could have shown still exists (spec §6.4).
-    #
-    # Only the providers that own a selected id are re-run (#92). Coverers and the
-    # entries they cover share a provider, and execute-time worktree containment
-    # only ever looks at selected entries, so nothing outside those providers can
-    # affect the job.
-    filters = ScanFilters(providers=_owning_providers(entry_ids, providers_list))
-    return discovery.scan(
-        providers_list,
-        filters,
-        datetime.now(UTC),
-        contain=False,
-        selection=frozenset(entry_ids),
-    )
 
 
 def _refresh_providers(shell: Shell, names: frozenset[str]) -> dict[str, Any]:
@@ -117,7 +82,7 @@ def _expired_review() -> JSONResponse:
     )
 
 
-@router.post("/reviews", status_code=201)
+@router.post("/reviews", status_code=201, response_model=models.ReviewToken)
 async def create_review(body: CleanupReviewCreate, request: Request) -> Response:
     names = tuple(dict.fromkeys(body.providers))
     report = await asyncio.to_thread(_review_scan, request.app.state.shell, names)
@@ -128,7 +93,7 @@ async def create_review(body: CleanupReviewCreate, request: Request) -> Response
     return JSONResponse(status_code=201, content={"token": token})
 
 
-@router.get("/reviews/{token}")
+@router.get("/reviews/{token}", response_model=models.ReviewInfo)
 async def get_review(token: str, request: Request) -> Response:
     reviews: CleanupReviews = request.app.state.cleanup_reviews
     review = reviews.get(token)
@@ -148,7 +113,47 @@ async def get_review(token: str, request: Request) -> Response:
     )
 
 
-@router.post("/jobs")
+@router.post("/plan", response_model=models.PreviewInfo)
+async def plan(body: PlanRequest, request: Request) -> Response:
+    """Preview the exact selection as if each eligible entry were accepted. Never executes."""
+    try:
+        report = await asyncio.to_thread(scan_selection, request.app.state.shell, body.entry_ids)
+    except UnknownEntries as exc:
+        return _unknown(exc)
+    return JSONResponse(
+        content={
+            **preview_data(report, yes_safe=body.yes_safe, allow_dangerous=body.allow_dangerous),
+            "diagnostics": report.diagnostics,
+            "skipped_paths": report.skipped_paths,
+        }
+    )
+
+
+@router.get("/jobs/{job_id}", response_model=models.ActiveJob | models.FinishedJob)
+async def status(job_id: str, request: Request) -> Response:
+    """Pending decision, running state, or the persisted terminal cleanup audit."""
+    state = request.app.state
+    runner = state.runner_registry.active()
+    if runner is not None and runner.id == job_id:
+        return JSONResponse({"job_id": job_id, "state": "active", "pending": runner.pending})
+
+    def lookup() -> dict[str, Any] | None:
+        return next(
+            (
+                row
+                for row in state.storage.read_audit_events(limit=None)
+                if row.get("type") == "cleanup" and row.get("job_id") == job_id
+            ),
+            None,
+        )
+
+    audit = await asyncio.to_thread(lookup)
+    if audit is None:
+        raise HTTPException(status_code=404, detail="unknown cleanup job")
+    return JSONResponse({"job_id": job_id, "state": "finished", "audit": audit})
+
+
+@router.post("/jobs", response_model=models.CleanJobCreated)
 async def start_job(body: CleanJobCreate, request: Request) -> Response:
     registry_obj = request.app.state.runner_registry
     dashboard_cache: DiskDashboardCache = request.app.state.disk_dashboard_cache
@@ -165,9 +170,8 @@ async def start_job(body: CleanJobCreate, request: Request) -> Response:
                 "Select reviewable entries from this recommendation.",
             )
 
-    async def run_line(argv: tuple[str, ...]) -> ShellResult:
-        # Dummy default; the runner uses run_line_with_chunks below.
-        return await run_argv_streaming(argv, on_chunk=_noop_chunk, timeout=STEP_TIMEOUT_S)
+    async def run_line_with_chunks(argv: tuple[str, ...], on_chunk: OnChunk) -> ShellResult:
+        return await run_argv_streaming(argv, on_chunk=on_chunk, timeout=STEP_TIMEOUT_S)
 
     def invalidate_dashboard() -> None:
         dashboard_cache.invalidate(request.app.state.storage)
@@ -180,35 +184,29 @@ async def start_job(body: CleanJobCreate, request: Request) -> Response:
             # Off the event loop: there the scan would stall every other request, this
             # job's own event stream included, until it finished.
             report = await asyncio.to_thread(
-                _scan_selection, request.app.state.shell, body.entry_ids
+                scan_selection, request.app.state.shell, body.entry_ids
             )
-            # Entry ids are globally unique (namespaced "{provider}:{id}" in
-            # discovery.scan), so selecting by bare id can never cross providers.
-            known_ids = {e.id for e in report.entries}
-            unknown = [eid for eid in body.entry_ids if eid not in known_ids]
-            if unknown:
-                return JSONResponse(
-                    status_code=400,
-                    content={"error": {"code": "unknown_entry", "ids": unknown}},
-                )
-            # Filter the report down to just the selected entries — cleanup walks
-            # candidates from there. Every selected entry stays in the job: the executor
-            # skips an entry only once the worktree holding it has actually been
-            # removed, so each one gets a result (spec §6.4).
-            selected = set(body.entry_ids)
-            report.entries = [e for e in report.entries if e.id in selected]
             if review is not None and not review.matches(report.entries):
                 return _review_error(409, "review_changed", "The recommended entries changed.")
+            if body.plan_id is not None:
+                proposal = preview_data(
+                    report, yes_safe=body.yes_safe, allow_dangerous=body.allow_dangerous
+                )
+                if body.plan_id != proposal["plan_id"]:
+                    raise HTTPException(
+                        status_code=409, detail="Cleanup plan changed. Preview again."
+                    )
             runner = registry_obj.create(
                 lambda: CleanupRunner(
                     report=report,
+                    polling=body.transport == "poll",
                     opts=CleanupOpts(
                         execute=True,
                         yes_safe=body.yes_safe,
                         allow_dangerous=body.allow_dangerous,
                         skip_missing_paths=True,
                     ),
-                    run_line=run_line,
+                    stream_command=run_line_with_chunks,
                     # Re-check each worktree immediately before removing it (#110).
                     verify=GitWorktreeProvider(request.app.state.shell).verify_removable,
                     storage=request.app.state.storage,
@@ -218,6 +216,8 @@ async def start_job(body: CleanJobCreate, request: Request) -> Response:
                     ),
                 )
             )
+    except UnknownEntries as exc:
+        return _unknown(exc)
     except JobInProgressError:
         return JSONResponse(
             status_code=409,
@@ -229,11 +229,6 @@ async def start_job(body: CleanJobCreate, request: Request) -> Response:
             },
         )
 
-    async def run_line_with_chunks(argv: tuple[str, ...], on_chunk: OnChunk) -> ShellResult:
-        return await run_argv_streaming(argv, on_chunk=on_chunk, timeout=STEP_TIMEOUT_S)
-
-    runner.run_line_with_chunks = run_line_with_chunks
-
     async def _cancel_if_unheard() -> None:
         try:
             await asyncio.wait_for(runner.subscribed.wait(), timeout=SUBSCRIBE_GRACE_S)
@@ -241,24 +236,37 @@ async def start_job(body: CleanJobCreate, request: Request) -> Response:
             await runner.cancel()
 
     async def _execute() -> None:
-        watchdog = asyncio.create_task(_cancel_if_unheard())
+        watchdog = None if runner.polling else asyncio.create_task(_cancel_if_unheard())
         try:
             await runner.run()
         finally:
-            watchdog.cancel()
+            if watchdog is not None:
+                watchdog.cancel()
             registry_obj.release(runner)
 
     runner._task = asyncio.create_task(_execute())
     return JSONResponse(content={"job_id": runner.id})
 
 
-@router.get("/jobs/{job_id}/events")
+@router.get(
+    "/jobs/{job_id}/events",
+    response_class=Response,
+    response_model=models.JobEvent,
+    responses={
+        200: {
+            "description": "Server-sent events. Schema describes decoded events.",
+            "content": {"text/event-stream": {"schema": {"$ref": "#/components/schemas/JobEvent"}}},
+        }
+    },
+)
 async def events(job_id: str, request: Request) -> EventSourceResponse:
     registry_obj = request.app.state.runner_registry
     runner = registry_obj.active()
     if runner is None or runner.id != job_id:
         raise HTTPException(status_code=404, detail="no active job with that id")
 
+    if runner.polling:
+        raise HTTPException(status_code=409, detail="poll this job using its status endpoint")
     runner.subscribed.set()
 
     async def _stream() -> Any:
@@ -279,27 +287,29 @@ async def events(job_id: str, request: Request) -> EventSourceResponse:
     return EventSourceResponse(_stream(), ping=10)
 
 
-@router.post("/jobs/{job_id}/answer")
+@router.post("/jobs/{job_id}/answer", status_code=204)
 async def answer(job_id: str, body: PromptAnswer, request: Request) -> Response:
     registry_obj = request.app.state.runner_registry
     runner = registry_obj.active()
     if runner is None or runner.id != job_id:
         raise HTTPException(status_code=404, detail="no active job with that id")
-    await runner.answer_prompt(entry_id=body.entry_id, choice=body.choice)
+    if not await runner.answer_prompt(entry_id=body.entry_id, choice=body.choice):
+        raise HTTPException(status_code=409, detail="no matching prompt")
     return Response(status_code=204)
 
 
-@router.post("/jobs/{job_id}/confirm")
+@router.post("/jobs/{job_id}/confirm", status_code=204)
 async def confirm(job_id: str, body: ConfirmAnswer, request: Request) -> Response:
     registry_obj = request.app.state.runner_registry
     runner = registry_obj.active()
     if runner is None or runner.id != job_id:
         raise HTTPException(status_code=404, detail="no active job with that id")
-    await runner.answer_confirm(body.confirmed)
+    if not await runner.answer_confirm(body.confirmed):
+        raise HTTPException(status_code=409, detail="no pending confirmation")
     return Response(status_code=204)
 
 
-@router.post("/jobs/{job_id}/cancel")
+@router.post("/jobs/{job_id}/cancel", status_code=204)
 async def cancel(job_id: str, request: Request) -> Response:
     registry_obj = request.app.state.runner_registry
     runner = registry_obj.active()
@@ -309,5 +319,7 @@ async def cancel(job_id: str, request: Request) -> Response:
     return Response(status_code=204)
 
 
-async def _noop_chunk(stream: str, text: str) -> None:
-    return None
+def _unknown(exc: UnknownEntries) -> JSONResponse:
+    return JSONResponse(
+        status_code=400, content={"error": {"code": "unknown_entry", "ids": exc.ids}}
+    )

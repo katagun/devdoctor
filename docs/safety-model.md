@@ -5,12 +5,12 @@ DevDoctor runs destructive commands, so safety is the design — not a flag.
 ## The five guarantees
 
 1. **Preview by default.** `clean` without `--execute` prints the report and
-   stops: zero prompts, zero shell calls. `scan` never modifies anything.
-2. **The plan prints before anything runs.** With `--execute`, every entry is
-   shown with its path, risk, estimated reclaim, and the exact command —
-   then DevDoctor asks once before starting.
+   stops. Discovery probes may run. No cleanup action runs.
+2. **Review before execution.** Interactive cleanup shows the plan before
+   final confirmation. For agents, preview with `clean --json` and pass
+   the returned `--plan-id` when confirming the plan with `--yes`.
 3. **Risk tiers gate execution.** `safe` entries may be auto-approved with
-   `--yes-safe`. `reclaimable` entries are always prompted individually.
+   `--yes-safe`. `reclaimable` entries require approval through the interactive prompt or a specific entry approval tied to a preview.
    `dangerous` entries are **skipped** unless `--allow-dangerous` is passed
    explicitly — and are usually advice-only (an `echo` describing what you
    could do, not an `rm`).

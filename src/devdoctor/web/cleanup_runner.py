@@ -3,12 +3,13 @@ from __future__ import annotations
 import asyncio
 import logging
 import uuid
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any
 
 from devdoctor import cleanup as cleanup_mod
 from devdoctor import cleanup_audit, history_log
+from devdoctor.planning import plan_data
 from devdoctor.storage.base import StorageBackend
 from devdoctor.types import (
     AsyncRunLine,
@@ -22,6 +23,7 @@ from devdoctor.types import (
 from devdoctor.web.subprocess_stream import OnChunk
 
 logger = logging.getLogger(__name__)
+POLL_DECISION_SECONDS = 15 * 60.0
 
 
 @dataclass
@@ -40,13 +42,16 @@ class CleanupRunner:
 
     report: Report
     opts: CleanupOpts
-    run_line: AsyncRunLine
+    run_line: AsyncRunLine | None = None
+    stream_command: Callable[[tuple[str, ...], OnChunk], Awaitable[ShellResult]] | None = None
     # Re-checks a worktree immediately before removal (#110); None refuses every removal.
     verify: cleanup_mod.Verify | None = None
     id: str = field(default_factory=lambda: uuid.uuid4().hex)
     storage: StorageBackend | None = None
     invalidate_dashboard: Callable[[], None] | None = None
     refresh_providers: Callable[[frozenset[str]], dict[str, Any]] | None = None
+    polling: bool = False
+    pending: dict[str, Any] | None = None
     events: asyncio.Queue[dict[str, Any]] = field(default_factory=asyncio.Queue)
     # Set once a client opens the event stream: a job nobody listens to can never
     # be answered, so the route cancels one that stays unheard.
@@ -56,6 +61,24 @@ class CleanupRunner:
     _task: asyncio.Task[list[CleanResult]] | None = None
     _cancelled: bool = False
     _plan: tuple[cleanup_mod.PlannedEntry, ...] = ()
+
+    async def _emit(self, event: dict[str, Any]) -> None:
+        if not self.polling:
+            await self.events.put(event)
+
+    async def _decision[T](self, name: str, data: dict[str, Any], future: asyncio.Future[T]) -> T:
+        self.pending = {"event": name, "data": data}
+        try:
+            await self._emit(self.pending)
+            if self.polling:
+                # An abandoned approval must not hold the only job slot indefinitely.
+                try:
+                    return await asyncio.wait_for(future, timeout=POLL_DECISION_SECONDS)
+                except TimeoutError as exc:
+                    raise asyncio.CancelledError from exc
+            return await future
+        finally:
+            self.pending = None
 
     async def run(self) -> list[CleanResult]:
         results: list[CleanResult] = []
@@ -74,8 +97,7 @@ class CleanupRunner:
                         event = gen.send(choice)
                     elif isinstance(event, cleanup_mod.ConfirmRequired):
                         self._plan = event.plan
-                        summary = cleanup_mod._confirm_summary(event)
-                        confirmed = await self._confirm(summary)
+                        confirmed = await self._confirm(event)
                         event = gen.send(confirmed)
                     elif isinstance(event, cleanup_mod.VerifyRequired):
                         event = gen.send(await cleanup_mod.answer_verify(self.verify, event.entry))
@@ -87,7 +109,7 @@ class CleanupRunner:
                             event.line,
                         )
                         event = gen.send(result)
-                    elif isinstance(event, cleanup_mod.EntryResolved):
+                    else:  # EntryResolved is the final variant of CleanupEvent.
                         results.append(event.result)
                         event = next(gen)
             except StopIteration:
@@ -114,7 +136,7 @@ class CleanupRunner:
             # Named 'job_error' (not 'error') to avoid colliding with the
             # browser EventSource's built-in 'error' event for connection issues.
             outcome = "error"
-            await self.events.put(
+            await self._emit(
                 {
                     "event": "job_error",
                     "data": {
@@ -179,7 +201,7 @@ class CleanupRunner:
         display_line: str,
     ) -> ShellResult:
         """Emit execute_start, stream progress, return the final ShellResult."""
-        await self.events.put(
+        await self._emit(
             {
                 "event": "execute_start",
                 "data": {"entry_id": entry.id, "cmd": display_line},
@@ -187,57 +209,43 @@ class CleanupRunner:
         )
 
         async def on_chunk(stream: str, text: str) -> None:
-            await self.events.put(
+            await self._emit(
                 {
                     "event": "execute_progress",
                     "data": {"entry_id": entry.id, "stream": stream, "chunk": text},
                 }
             )
 
-        return await self.run_line_with_chunks(argv, on_chunk)
-
-    async def run_line_with_chunks(
-        self,
-        argv: tuple[str, ...],
-        on_chunk: OnChunk,
-    ) -> ShellResult:
-        """Default impl: ignore chunks and call run_line.
-
-        The web route (Task 10) replaces this method post-construction with one
-        that wires on_chunk through ``subprocess_stream.run_line_streaming``.
-        """
+        if self.stream_command is not None:
+            return await self.stream_command(argv, on_chunk)
+        assert self.run_line is not None
         return await self.run_line(argv)
 
     async def _prompt_choice(self, entry: Entry) -> Choice:
         fut: asyncio.Future[Choice] = asyncio.get_running_loop().create_future()
         self._pending_prompts[entry.id] = fut
-        await self.events.put(
+        return await self._decision(
+            "prompt",
             {
-                "event": "prompt",
-                "data": {
-                    "entry_id": entry.id,
-                    "label": entry.label,
-                    "risk": entry.risk.value,
-                    "size_bytes": entry.display_bytes,
-                    "footprint_bytes": entry.footprint_bytes,
-                    "reclaimable_bytes": entry.reclaimable_bytes,
-                    "shared_bytes": entry.shared_bytes,
-                    "recipe": entry.recipe_lines(),
-                },
-            }
+                "entry_id": entry.id,
+                "label": entry.label,
+                "risk": entry.risk.value,
+                "size_bytes": entry.display_bytes,
+                "footprint_bytes": entry.footprint_bytes,
+                "reclaimable_bytes": entry.reclaimable_bytes,
+                "shared_bytes": entry.shared_bytes,
+                "recipe": entry.recipe_lines(),
+            },
+            fut,
         )
-        return await fut
 
-    async def _confirm(self, message: str) -> bool:
+    async def _confirm(self, event: cleanup_mod.ConfirmRequired) -> bool:
         fut: asyncio.Future[bool] = asyncio.get_running_loop().create_future()
         self._pending_confirm = fut
-        await self.events.put(
-            {
-                "event": "awaiting_confirm",
-                "data": {"summary": message},
-            }
-        )
-        return await fut
+        data = plan_data(event, yes_safe=self.opts.yes_safe)
+        data["summary"] = cleanup_mod._confirm_summary(event)
+        data["requires_approval"] = []
+        return await self._decision("awaiting_confirm", data, fut)
 
     def _result_payloads(self, results: list[CleanResult]) -> list[dict[str, Any]]:
         unknown_ids = {entry.id for entry in self.report.entries if entry.reclaimable_bytes is None}
@@ -284,9 +292,9 @@ class CleanupRunner:
             data["cancelled"] = True
         else:
             for result in data["results"]:
-                await self.events.put({"event": "execute_result", "data": result})
+                await self._emit({"event": "execute_result", "data": result})
         data.update(await self._provider_update(providers, results))
-        await self.events.put({"event": "done", "data": data})
+        await self._emit({"event": "done", "data": data})
 
     def _removed_paths(self, results: list[CleanResult]) -> list[str]:
         """Drop cached descendants only when a successful cleanup removed their root."""
@@ -319,14 +327,20 @@ class CleanupRunner:
             ),
         }
 
-    async def answer_prompt(self, entry_id: str, choice: Choice) -> None:
+    async def answer_prompt(self, entry_id: str, choice: Choice) -> bool:
         fut = self._pending_prompts.get(entry_id)
         if fut and not fut.done():
             fut.set_result(choice)
+            self.pending = None
+            return True
+        return False
 
-    async def answer_confirm(self, confirmed: bool) -> None:
+    async def answer_confirm(self, confirmed: bool) -> bool:
         if self._pending_confirm and not self._pending_confirm.done():
             self._pending_confirm.set_result(confirmed)
+            self.pending = None
+            return True
+        return False
 
     async def cancel(self) -> None:
         self._cancelled = True

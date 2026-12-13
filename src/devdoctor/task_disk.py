@@ -506,3 +506,26 @@ def summary(
             "omitted_changes": max(0, len(ranked) - SUMMARY_LIMIT),
         }
     return result
+
+
+def capture(
+    shell: Shell,
+    workspace: Path,
+    state_directory: Path,
+    worktrees: tuple[Path, ...],
+    providers: tuple[str, ...],
+) -> str:
+    directory = state_directory / "task-snapshots"
+    current = workspace_for(shell, workspace)
+    scope = TaskScope.create(current, worktrees, providers or DEFAULT_CACHE_PROVIDERS)
+    reading = measure(shell, current, scope, state_directory)
+    return TaskBaseline(scope, reading).save(directory)
+
+
+def reread(
+    shell: Shell, workspace: Path, state_directory: Path, baseline_id: str
+) -> tuple[TaskBaseline, TaskReading]:
+    earlier = TaskBaseline.load(state_directory / "task-snapshots", baseline_id)
+    current = workspace_for(shell, workspace)
+    after = measure(shell, current, earlier.scope, state_directory)
+    return earlier, after

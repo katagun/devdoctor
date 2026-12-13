@@ -8,8 +8,10 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from starlette.responses import JSONResponse
 
 from devdoctor import discovery, history, registry
-from devdoctor.storage.base import StorageBackend, StoredSnapshotMeta
-from devdoctor.types import ScanFilters, SnapshotKind
+from devdoctor.operations import timeline
+from devdoctor.storage.base import StorageBackend, StoredSnapshot, StoredSnapshotMeta
+from devdoctor.types import DiffReport, ScanFilters, SnapshotKind
+from devdoctor.web import models
 from devdoctor.web.models import SnapshotCreate, SnapshotMeta
 
 router = APIRouter(prefix="/api")
@@ -29,7 +31,7 @@ def list_snapshots(
     ]
 
 
-@router.post("/snapshots")
+@router.post("/snapshots", response_model=StoredSnapshot)
 def create_snapshot(body: SnapshotCreate, request: Request) -> dict[str, str]:
     providers_list = registry.load_providers(request.app.state.shell)
     report = discovery.scan(providers_list, ScanFilters(), datetime.now(UTC))
@@ -39,7 +41,7 @@ def create_snapshot(body: SnapshotCreate, request: Request) -> dict[str, str]:
     return {"name": target.name, "path": target.path}
 
 
-@router.get("/snapshots/{name}")
+@router.get("/snapshots/{name}", response_model=models.ReportInfo)
 def get_snapshot(name: str, request: Request) -> JSONResponse:
     try:
         report = _storage(request).load_disk_snapshot(name)
@@ -48,32 +50,13 @@ def get_snapshot(name: str, request: Request) -> JSONResponse:
     return JSONResponse(content=json.loads(report.to_json()))
 
 
-@router.get("/history")
+@router.get("/history", response_model=models.HistoryInfo)
 def history_timeline(request: Request, limit: int = 200) -> JSONResponse:
     """Merged audit timeline: cleanup events + snapshot creations, newest-first."""
-    events: list[dict[str, object]] = []
-    storage = _storage(request)
-    for ev in storage.read_audit_events(limit=limit):
-        events.append(ev)
-
-    for meta in storage.list_disk_snapshots(limit=None, kind=None):
-        events.append(
-            {
-                "type": "snapshot",
-                "at": meta.scanned_at,
-                "name": meta.name,
-                "total_bytes": meta.total_bytes,
-                "entry_count": meta.entry_count or 0,
-                "note": meta.note,
-            }
-        )
-
-    # Sort newest-first; events without `at` sink to the bottom.
-    events.sort(key=lambda e: str(e.get("at", "")), reverse=True)
-    return JSONResponse(content={"events": events[:limit]})
+    return JSONResponse(content=timeline(_storage(request), limit))
 
 
-@router.get("/diff")
+@router.get("/diff", response_model=DiffReport)
 def diff(from_: str, to_: str, request: Request) -> JSONResponse:
     storage = _storage(request)
     try:

@@ -12,17 +12,20 @@ from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Query, Request
 from sse_starlette.sse import EventSourceResponse
-from starlette.responses import JSONResponse
+from starlette.responses import JSONResponse, Response
 
 from devdoctor import cleanup as cleanup_mod
 from devdoctor import coverage, discovery, duplicates, history, registry
-from devdoctor.providers.base import PathProvider
+from devdoctor.contracts import ProviderInfo
+from devdoctor.operations import provider_info, sort_by_age
 from devdoctor.storage.base import StorageBackend
 from devdoctor.types import Report, Risk, ScanFilters, SnapshotKind
+from devdoctor.units import parse_duration
+from devdoctor.web import models
 from devdoctor.web.disk_dashboard_cache import DiskDashboardCache
-from devdoctor.web.models import DiskCoverageInfo, ProviderInfo, RecipeRequest, RecipeResponse
+from devdoctor.web.models import DiskCoverageInfo, RecipeRequest, RecipeResponse
 from devdoctor.web.scan_coalescer import ScanCoalescer
-from devdoctor.web.scan_progress import ScanProgressHub
+from devdoctor.web.scan_progress import ScanProgressHub, ScanProgressSnapshot
 
 router = APIRouter(prefix="/api")
 
@@ -65,17 +68,28 @@ def _scan_providers(request: Request, filters: ScanFilters, generation: int) -> 
     return coalescer.run(("providers", filters, generation), discover)
 
 
-@router.get("/scan")
-@router.get("/disk/scan")
+@router.get("/scan", response_model=models.ReportInfo)
+@router.get("/disk/scan", response_model=models.ReportInfo)
 def scan(
     request: Request,
     min_size: str | None = Query(default=None),
     risk: str | None = Query(default=None),
     provider: str | None = Query(default=None),
+    older_than: str | None = None,
+    sort: Literal["size", "age"] = "size",
     snapshot: bool = Query(default=False),
     snapshot_min_interval_ms: int | None = Query(default=None, ge=0),
 ) -> JSONResponse:
+    try:
+        cutoff = (
+            None
+            if older_than is None
+            else datetime.now(UTC).timestamp() - parse_duration(older_than)
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     filters = ScanFilters(
+        modified_before=cutoff,
         min_size_bytes=_parse_size(min_size) if min_size else 0,
         risks=_parse_risks(risk),
         providers=frozenset(provider.split(",")) if provider else None,
@@ -106,14 +120,24 @@ def scan(
     # A request for filters whose scan is already running waits for it and returns
     # its report: the scan, and its storage writes, happen once.
     report = coalescer.run(("scan", filters, generation), scan_and_store)
+    if sort == "age":
+        # A coalesced report can still be in use by a size-sorted client.
+        report = dataclasses.replace(report, entries=sort_by_age(report))
     return JSONResponse(content=_report_to_dict(report))
 
 
 @router.get("/disk/duplicates")
-def disk_duplicates(request: Request) -> duplicates.DuplicateReport:
+def disk_duplicates(request: Request, min_size: str | None = None) -> duplicates.DuplicateReport:
     """Read-only, explicitly requested search. Keep paths out of scan history."""
     coalescer: ScanCoalescer[duplicates.DuplicateReport] = request.app.state.scan_coalescer
-    return coalescer.run("disk-duplicates", lambda: duplicates.find_duplicates(Path.home()))
+    if min_size is None:
+        return coalescer.run("disk-duplicates", lambda: duplicates.find_duplicates(Path.home()))
+    minimum = _parse_size(min_size)
+    if minimum < 1:
+        raise HTTPException(status_code=422, detail="use a positive size")
+    return coalescer.run(
+        ("disk-duplicates", minimum), lambda: duplicates.find_duplicates(Path.home(), minimum)
+    )
 
 
 @router.get("/disk/coverage")
@@ -133,7 +157,21 @@ def disk_coverage(request: Request) -> DiskCoverageInfo | None:
     return coalescer.run(("disk-coverage", generation), measure)
 
 
-@router.get("/scan/progress")
+@router.get(
+    "/scan/progress",
+    response_class=Response,
+    response_model=ScanProgressSnapshot,
+    responses={
+        200: {
+            "description": "Server-sent events. Schema describes decoded events.",
+            "content": {
+                "text/event-stream": {
+                    "schema": {"$ref": "#/components/schemas/ScanProgressSnapshot"}
+                }
+            },
+        }
+    },
+)
 async def scan_progress(request: Request) -> EventSourceResponse:
     """Stream the running scan's progress as `progress` events (spec §5).
 
@@ -201,38 +239,7 @@ def _should_write_auto_snapshot(
 @router.get("/providers")
 def providers(request: Request) -> list[ProviderInfo]:
     providers_list = registry.load_providers(request.app.state.shell)
-    out: list[ProviderInfo] = []
-    for p in providers_list:
-        if isinstance(p, PathProvider):
-            kind: Literal["class", "yaml"] = "yaml"
-            details = None
-            raw_paths = list(p.raw_paths)
-            resolved_paths = [str(rp) for rp in p.resolve_paths()]
-            recipe_template = list(p.recipe_template)
-        else:
-            kind = "class"
-            details = p.details
-            raw_paths = None
-            resolved_paths = None
-            recipe_template = None
-        info = ProviderInfo(
-            id=p.provider_id,
-            name=p.name,
-            family=p.family,
-            description=p.description,
-            risk=p.risk.value,
-            platforms=list(p.platforms),
-            available=p.available(),
-            required_binary=p.required_binary,
-            kind=kind,
-            origin="manifest" if kind == "yaml" else "builtin",
-            details=details,
-            raw_paths=raw_paths,
-            resolved_paths=resolved_paths,
-            recipe_template=recipe_template,
-        )
-        out.append(info)
-    return out
+    return provider_info(providers_list)
 
 
 @router.post("/recipe", response_model=RecipeResponse)
