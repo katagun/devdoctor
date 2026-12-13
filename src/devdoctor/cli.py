@@ -17,7 +17,7 @@ from rich.table import Table
 from devdoctor import cleanup_audit, discovery, duplicates, operations, registry
 from devdoctor import coverage as coverage_mod
 from devdoctor import history as history_mod
-from devdoctor.agent_cli import COMMANDS, AgentGroup, emit, json_flag
+from devdoctor.agent_cli import COMMANDS, AgentGroup, capabilities, emit, json_flag
 from devdoctor.cleanup import UNANSWERED_MESSAGE, CleanupEvent, EntryResolved, build_script
 from devdoctor.cleanup import run as cleanup_run
 from devdoctor.config import load_app_settings
@@ -719,7 +719,7 @@ def build_cli(shell: Shell | None = None) -> click.Group:  # noqa: PLR0915
         try:
             import uvicorn  # noqa: PLC0415 - lazy: optional `web` extra
 
-            from devdoctor.web.app import build_app  # noqa: PLC0415 - lazy
+            from devdoctor.web.factory import create_app  # noqa: PLC0415 - lazy
         except ImportError as exc:
             raise click.ClickException(
                 "devdoctor serve requires the 'web' extra. Install with:\n"
@@ -728,7 +728,9 @@ def build_cli(shell: Shell | None = None) -> click.Group:  # noqa: PLR0915
 
         bind_port = port or _pick_free_port()
         allowed_hosts = {f"127.0.0.1:{bind_port}", f"localhost:{bind_port}"}
-        app = build_app(ctx.obj["shell"], allowed_hosts=allowed_hosts)
+        app = create_app(
+            ctx.obj["shell"], allowed_hosts=allowed_hosts, cli_capabilities=capabilities(cli)
+        )
 
         url = f"http://127.0.0.1:{bind_port}"
         if json_out:

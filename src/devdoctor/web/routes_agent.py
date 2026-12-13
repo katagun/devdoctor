@@ -1,12 +1,12 @@
 """Machine-readable discovery and path-redacted task measurements."""
 
 from pathlib import Path
+from typing import cast
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
 from devdoctor import task_disk as disk
-from devdoctor.agent_cli import capabilities
 
 router = APIRouter(prefix="/api")
 
@@ -36,10 +36,7 @@ class Capabilities(BaseModel):
 
 @router.get("/capabilities", response_model=Capabilities)
 def describe(request: Request) -> dict[str, object]:
-    # The CLI loads the web application for serve. Inspect it only after startup.
-    from devdoctor.cli import build_cli  # noqa: PLC0415
-
-    return capabilities(build_cli(request.app.state.shell))
+    return cast(dict[str, object], request.app.state.cli_capabilities)
 
 
 class BaselineRequest(BaseModel):

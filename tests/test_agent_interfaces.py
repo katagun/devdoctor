@@ -9,6 +9,7 @@ from contextlib import nullcontext
 from pathlib import Path
 from unittest.mock import Mock
 
+import click
 import pytest
 import uvicorn
 from click.testing import CliRunner
@@ -312,6 +313,21 @@ def test_poll_timeout_has_no_side_effect(tmp_path, monkeypatch):
             wait_for(api, "/api/clean/jobs/" + key, "finished")["audit"]["outcome"] == "cancelled"
         )
         assert Path(entry["path"]).exists()
+
+
+def test_serve_describes_the_launching_cli(monkeypatch):
+    shell = FakeShell()
+    group = cli.build_cli(shell)
+    group.add_command(click.Command("extra-command"))
+    runner = CliRunner()
+    expected = json.loads(runner.invoke(group, ["capabilities", "--json"]).stdout)
+    start = Mock()
+    monkeypatch.setattr(uvicorn, "run", start)
+    result = runner.invoke(group, ["serve", "--port", "8731", "--no-browser"])
+    assert result.exit_code == 0
+    with TestClient(start.call_args.args[0], base_url="http://127.0.0.1:8731") as api:
+        assert api.get("/api/capabilities").json() == expected
+    assert "extra-command" not in client(shell).get("/api/capabilities").json()["commands"]
 
 
 def test_serve_startup_and_review(monkeypatch):
