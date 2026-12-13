@@ -38,6 +38,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/disk/duplicates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Disk Duplicates
+         * @description Read-only, explicitly requested search. Keep paths out of scan history.
+         */
+        get: operations["disk_duplicates_api_disk_duplicates_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/disk/coverage": {
         parameters: {
             query?: never;
@@ -50,6 +70,31 @@ export interface paths {
          * @description Measure home directories outside provider coverage without saving scan state.
          */
         get: operations["disk_coverage_api_disk_coverage_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/scan/progress": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Scan Progress
+         * @description Stream the running scan's progress as `progress` events (spec §5).
+         *
+         *     Sends the current snapshot at once, then a new one whenever the hub's
+         *     version changes. Ends only after a transition into `done` it observed
+         *     itself: an initial `done` or `idle` snapshot keeps the stream open because
+         *     the client's own scan may not have reached the server yet.
+         */
+        get: operations["scan_progress_api_scan_progress_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -173,6 +218,40 @@ export interface paths {
         };
         /** Diff */
         get: operations["diff_api_diff_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/clean/reviews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create Review */
+        post: operations["create_review_api_clean_reviews_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/clean/reviews/{token}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Review */
+        get: operations["get_review_api_clean_reviews__token__get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -530,6 +609,13 @@ export interface components {
              * @default false
              */
             allow_dangerous: boolean;
+            /** Review Token */
+            review_token?: string | null;
+        };
+        /** CleanupReviewCreate */
+        CleanupReviewCreate: {
+            /** Providers */
+            providers: string[];
         };
         /** ConfirmAnswer */
         ConfirmAnswer: {
@@ -624,6 +710,30 @@ export interface components {
              * @default 0
              */
             unknown_reclaimable_entries: number;
+        };
+        /** DuplicateGroup */
+        DuplicateGroup: {
+            /** Size Bytes */
+            size_bytes: number;
+            /** Paths */
+            paths: string[];
+            /** Repeated Bytes */
+            repeated_bytes: number;
+        };
+        /** DuplicateReport */
+        DuplicateReport: {
+            /** Groups */
+            groups: components["schemas"]["DuplicateGroup"][];
+            /** Min Size Bytes */
+            min_size_bytes: number;
+            /** Repeated Bytes */
+            repeated_bytes: number;
+            /** Files Hashed */
+            files_hashed: number;
+            /** Skipped */
+            skipped: number;
+            /** @default dangerous */
+            risk: components["schemas"]["Risk"];
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -1045,6 +1155,11 @@ export interface components {
             /** Script */
             script: string;
         };
+        /**
+         * Risk
+         * @enum {string}
+         */
+        Risk: "safe" | "reclaimable" | "dangerous";
         /** SnapshotCreate */
         SnapshotCreate: {
             /** Note */
@@ -1214,6 +1329,26 @@ export interface operations {
             };
         };
     };
+    disk_duplicates_api_disk_duplicates_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DuplicateReport"];
+                };
+            };
+        };
+    };
     disk_coverage_api_disk_coverage_get: {
         parameters: {
             query?: never;
@@ -1230,6 +1365,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DiskCoverageInfo"] | null;
+                };
+            };
+        };
+    };
+    scan_progress_api_scan_progress_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
         };
@@ -1455,6 +1610,70 @@ export interface operations {
             };
             header?: never;
             path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_review_api_clean_reviews_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CleanupReviewCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_review_api_clean_reviews__token__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
             cookie?: never;
         };
         requestBody?: never;

@@ -6,6 +6,7 @@ import { CacheTable, type CacheTableRow } from "@/components/CacheTable";
 import { CleanupWizard } from "@/components/CleanupWizard";
 import { ColumnsPicker } from "@/components/ColumnsPicker";
 import { DiskCoverageDialog } from "@/components/DiskCoverageDialog";
+import { DuplicateFilesDialog } from "@/components/DuplicateFilesDialog";
 import { DiskPageHeader } from "@/components/DiskPageHeader";
 import { DomainToolTabs } from "@/components/DomainToolTabs";
 import { SparklineBar } from "@/components/SparklineBar";
@@ -68,7 +69,7 @@ export default function Scan() {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [wizardOpen, setWizardOpen] = useState(false);
   const [showHiddenRows, setShowHiddenRows] = useState(false);
-  const [coverageOpen, setCoverageOpen] = useState(false);
+  const [inspection, setInspection] = useState<"coverage" | "duplicates" | null>(null);
 
   const allRows = data?.rows ?? NO_ROWS;
   const riskRows = useMemo(
@@ -226,10 +227,18 @@ export default function Scan() {
           <button
             type="button"
             aria-haspopup="dialog"
-            onClick={() => setCoverageOpen(true)}
+            onClick={() => setInspection("coverage")}
             className="rounded border border-border px-2 py-0.5 text-text-accent hover:border-border-strong hover:bg-bg-elev-2"
           >
             Coverage details
+          </button>
+          <button
+            type="button"
+            aria-haspopup="dialog"
+            onClick={() => setInspection("duplicates")}
+            className="rounded border border-border px-2 py-0.5 text-text-accent hover:border-border-strong hover:bg-bg-elev-2"
+          >
+            Duplicate files
           </button>
         </div>
         <span className="text-text-dim">
@@ -281,7 +290,8 @@ export default function Scan() {
           </span>
         </button>
       </div>
-      {coverageOpen && <DiskCoverageDialog onClose={() => setCoverageOpen(false)} />}
+      {inspection === "coverage" && <DiskCoverageDialog onClose={() => setInspection(null)} />}
+      {inspection === "duplicates" && <DuplicateFilesDialog onClose={() => setInspection(null)} />}
       {wizardOpen && (
         <CleanupWizard
           entries={selectedRows}

@@ -37,6 +37,9 @@ devdoctor scan --min-size 100M --risk safe,reclaimable
 devdoctor scan --older-than 6mo --sort age   # untouched for six months, oldest first
 devdoctor scan --coverage            # + the largest directories no provider accounts for
 
+devdoctor duplicates                 # review exact copies of files 50 MB and larger
+devdoctor duplicates --min-size 100M --json
+
 devdoctor recipe                     # emit a commented-out cleanup shell script
 devdoctor recipe --provider ollama   # only one section
 devdoctor recipe -o /tmp/cleanup.sh  # write to file

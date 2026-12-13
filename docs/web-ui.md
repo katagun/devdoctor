@@ -30,6 +30,10 @@ devdoctor serve --port 8731 --no-browser
   providers and see the largest unclassified directories in your home folder.
   The report shows skipped or unreadable paths separately, with a count and
   up to ten examples.
+  Choose **Duplicate files** and then **Find duplicates** to compare files
+  of 50 MB or more in personal and project folders. The search reads matching-size
+  files locally. Repeated bytes count copies beyond one per group. Actual savings
+  depend on shared storage. No files are selected for cleanup.
 - **Memory** — RAM pressure and top live consumers by RSS. **Terminate** shows
   the process name and PID. Confirming sends SIGTERM and may lose unsaved work.
   The workload planner counts each target once and keeps memory in reserve
@@ -58,6 +62,7 @@ Disk:
 
 - `GET /api/health` — liveness probe (the desktop shell waits on this).
 - `GET /api/scan` and `GET /api/disk/scan` — run a scan, JSON report.
+- `GET /api/disk/duplicates` — on-demand, read-only duplicate search.
 - `GET /api/disk/coverage` — unclassified directories and skipped-path details.
 - `GET /api/scan/progress` — server-sent events: per-provider progress.
 - `GET /api/providers` — registered providers and availability.
