@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import runpy
+import sqlite3
 import sys
 import webbrowser
 from dataclasses import replace
@@ -19,7 +20,7 @@ from devdoctor import cleanup, cli
 from devdoctor import task_disk as disk
 from devdoctor.memory import service
 from devdoctor.providers._git import GitResult
-from devdoctor.types import AdviceAction, CleanupOpts, CommandAction, ProviderTiming
+from devdoctor.types import AdviceAction, CleanupOpts, CommandAction, ProviderTiming, ShellResult
 from devdoctor.web import cleanup_reviews, routes_clean, routes_scan, subprocess_stream
 from devdoctor.web.cleanup_runner import CleanupRunner
 from devdoctor.web.runner_registry import RunnerRegistry
@@ -300,3 +301,18 @@ def test_corrupt_sqlite_returns_structured_cli_error(tmp_path):
     assert error["code"] == 1
     assert "database" in error["message"].lower()
     assert database.read_text() == "damaged"
+
+
+def test_completed_memory_action_survives_sqlite_audit_failure(tmp_path, monkeypatch):
+    state = _memory_client(tmp_path, monkeypatch).app.state
+    command = ("osascript", "-e", 'tell application "Docker" to quit')
+    state.shell.which_table["osascript"] = "osascript"
+    state.shell.responses[command] = ShellResult(0, "", "")
+    audit = Mock(side_effect=sqlite3.OperationalError("database is locked"))
+    monkeypatch.setattr(state.storage, "append_audit_event", audit)
+    monkeypatch.setattr("devdoctor.agent_cli.build_storage", lambda: state.storage)
+    action = '{"id":"stop-docker","kind":"stop_service","target_id":"docker"}'
+    result = invoke(state.shell, "memory", "action", "--action", action, "--confirm")
+    assert result["status"] == "ok"
+    assert state.shell.calls == [command]
+    audit.assert_called_once()

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import sqlite3
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime
@@ -207,7 +208,8 @@ def memory_action(
                     "message": result.message,
                 }
             )
-        except OSError as exc:
+        except (OSError, sqlite3.Error) as exc:
+            # The action already ran. Preserve its outcome so a caller does not retry it.
             logger.warning("memory: failed to append action audit event: %s", exc)
     return MemoryActionExecuteResultInfo.model_validate(result, from_attributes=True)
 
