@@ -15,7 +15,7 @@
 
 <h2>Safe — regenerable caches</h2>
 <table><tr><th>Provider</th><th>Covers</th></tr>
-<tr><td><code>uv-cache</code>, <code>pip-cache</code>, <code>poetry-cache</code></td><td>Python package download caches (<code>uv-cache</code> asks <code>uv cache dir</code> where the cache is, and forces past the lock a parent <code>uv run</code> holds)</td></tr>
+<tr><td><code>uv-cache</code>, <code>pip-cache</code>, <code>poetry-cache</code></td><td>Python package download caches. If <code>uv cache dir</code> cannot identify the cache, its fallback location is advice only. Under <code>uv run</code>, cleanup uses <code>--force</code> to bypass the parent lock.</td></tr>
 <tr><td><code>npm-cache</code>, <code>pnpm-store</code>, <code>bun-cache</code></td><td>JS package-manager stores</td></tr>
 <tr><td><code>go-caches</code></td><td>Go build, test, fuzz, and module caches</td></tr>
 <tr><td><code>nuget-caches</code></td><td>NuGet global packages, HTTP, temp, plugin caches</td></tr>
@@ -38,7 +38,7 @@
 <tr><td><code>editor-extensions</code></td><td>Installed VS Code, Cursor and Windsurf extensions (advice)</td></tr>
 <tr><td><code>codex-desktop-cache</code> (macOS)</td><td>GPU, HTTP, and code cache directories verified to rebuild in Codex desktop. Quit Codex before cleaning them.</td></tr>
 <tr><td><code>codex-runtimes-cache</code>, <code>exo-models</code></td><td>Codex CLI downloaded runtimes, exo model weights</td></tr>
-<tr><td><code>git-worktrees</code></td><td>Linked worktrees whose branches are fully integrated</td></tr>
+<tr><td><code>git-worktrees</code></td><td>Clean, integrated worktrees without nested repositories or protected ignored data. See the <a href="safety-model.html">safety model</a>.</td></tr>
 <tr><td><code>time-machine-local-snapshots</code> (macOS)</td><td>Local snapshots; all-but-newest bundle plus per-snapshot entries</td></tr>
 <tr><td><code>node-project-dependencies</code></td><td><code>node_modules</code> under common code roots</td></tr>
 <tr><td><code>cargo-targets</code>, <code>cargo-dependency-cache</code></td><td>Cargo build dirs; registry archives and git checkouts</td></tr>

@@ -641,6 +641,8 @@ export interface components {
             kind: "inspect_browser" | "discard_tabs" | "stop_container" | "stop_service" | "quit_app" | "terminate_process";
             /** Target Id */
             target_id: string;
+            /** Process Name */
+            process_name?: string | null;
             /** Label */
             label?: string | null;
             /** Estimated Bytes */
@@ -678,6 +680,8 @@ export interface components {
             label: string;
             /** Target Id */
             target_id: string;
+            /** Process Name */
+            process_name?: string | null;
             /** Estimated Bytes */
             estimated_bytes: number | null;
             /**

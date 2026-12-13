@@ -101,17 +101,36 @@ class UvCacheProvider(Provider):
     platforms = ("darwin", "linux")
     risk = Risk.SAFE
     details = (
-        "Asks uv cache dir for the active cache and clears it with uv cache clean. When "
-        "devdoctor itself runs under uv run or uvx, that parent process holds the cache "
-        "lock until devdoctor exits and a plain uv cache clean would wait for it forever, "
-        "so the cleanup passes --force; the running environment keeps its own copies of "
-        "its packages, so this is safe. Without uv on PATH the directory is deleted."
+        "Uses uv cache dir to identify the active cache and uv cache clean to clear it. "
+        "Under uv run or uvx, --force bypasses the parent process's lock. If uv cannot "
+        "identify the cache, the fallback location is advice only."
     )
 
     def discover(self) -> list[Entry]:
-        uv_available = self._shell.which("uv") is not None
-        path = self._cache_dir(uv_available)
-        if uv_available:
+        path = None
+        if self._shell.which("uv") is not None:
+            result = self._probe(["uv", "cache", "dir"])
+            if result.returncode == 0:
+                path = _path_from_output(result.stdout)
+        if path is None or not path.is_absolute():
+            # A configured directory can contain unrelated data. Never recursively
+            # delete it or run a command against a different, unverified cache.
+            fallback = _default_uv_cache_dir()
+            entry = _path_entry(
+                self,
+                fallback,
+                id_=str(fallback),
+                label=str(fallback),
+                risk=Risk.DANGEROUS,
+                actions=(
+                    AdviceAction(
+                        "Could not verify this location with uv cache dir. Check the active "
+                        "cache with uv before clearing it."
+                    ),
+                ),
+                reclaimable=False,
+            )
+        else:
             argv = ["uv", "cache", "clean"]
             if running_under_uv():
                 argv.append("--force")
@@ -119,27 +138,16 @@ class UvCacheProvider(Provider):
                     "uv-cache: devdoctor is running under uv run or uvx, which holds the uv "
                     "cache lock until it exits; cleanup passes --force to get past it (#127)"
                 )
-            actions: tuple[CleanupAction, ...] = (CommandAction(tuple(argv)),)
-        else:
-            actions = (DeletePathAction(path),)
-        entry = _path_entry(
-            self,
-            path,
-            id_=str(path),
-            label=str(path),
-            risk=self.risk,
-            actions=actions,
-            reclaimable=True,
-        )
+            entry = _path_entry(
+                self,
+                path,
+                id_=str(path),
+                label=str(path),
+                risk=self.risk,
+                actions=(CommandAction(tuple(argv)),),
+                reclaimable=True,
+            )
         return [entry] if entry is not None else []
-
-    def _cache_dir(self, uv_available: bool) -> Path:
-        if uv_available:
-            result = self._probe(["uv", "cache", "dir"])
-            path = _path_from_output(result.stdout) if result.returncode == 0 else None
-            if path is not None:
-                return path
-        return _default_uv_cache_dir()
 
 
 class PnpmStoreProvider(Provider):

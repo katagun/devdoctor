@@ -14,7 +14,7 @@ always wins.
 
 | Provider | Covers | Risk |
 |---|---|---|
-| `uv-cache`, `pip-cache`, `poetry-cache` | Python package download caches (`uv-cache` asks `uv cache dir` where the cache is, and forces past the lock a parent `uv run` holds) | safe |
+| `uv-cache`, `pip-cache`, `poetry-cache` | Python package download caches. If `uv cache dir` cannot identify the cache, its fallback location is advice only. Under `uv run`, cleanup uses `--force` to bypass the parent lock. | safe / dangerous (unverified uv cache) |
 | `npm-cache`, `pnpm-store`, `bun-cache` | JS package-manager stores | safe |
 | `yarn-cache` | Yarn cache (project-local Zero-Install caches are dangerous advice instead) | safe / dangerous |
 | `cargo-dependency-cache` | Cargo registry archives, sources, git checkouts | reclaimable |
@@ -50,7 +50,7 @@ always wins.
 | `grok-build-bundled-skills` | Grok Build's `$GROK_HOME/bundled/skills` directory on macOS and Linux, sized for advice only | dangerous |
 | `codex-runtimes-cache`, `exo-models` | Codex CLI downloaded runtimes, exo model weights | reclaimable |
 | `exo-event-log` | exo's `event_log` directory on macOS and Linux, sized as one advice-only entry | dangerous |
-| `git-worktrees` | Linked worktrees whose branches are fully integrated (anything else: advice) | reclaimable |
+| `git-worktrees` | Clean, integrated worktrees without nested repositories or protected ignored data. See the [safety model](safety-model.md). | reclaimable / dangerous (advice only) |
 | `time-machine-local-snapshots` (macOS only) | Local snapshots; one all-but-newest bundle plus per-snapshot entries | reclaimable |
 | `node-project-dependencies` | `node_modules` under common code roots | reclaimable |
 | `cargo-targets` | Cargo workspace `target/` build dirs | reclaimable |

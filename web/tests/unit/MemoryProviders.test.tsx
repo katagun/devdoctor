@@ -111,3 +111,45 @@ describe("Memory providers page", () => {
     });
   });
 });
+
+it("names the process and warns about termination before sending an action", async () => {
+  const user = userEvent.setup();
+  const action = {
+    id: "terminate:pid:104",
+    kind: "terminate_process",
+    target_id: "pid:104",
+    process_name: "python3",
+    label: "Terminate python3 (PID 104)",
+    risk: "dangerous",
+    estimated_bytes: 3 * 1024 ** 3,
+  };
+  const original = mockApiFetch.getMockImplementation()!;
+  await mockApiFetch.withImplementation(async (path: string) => {
+    if (path === "/memory/actions") return { status: "ok", message: "sent TERM" };
+    const result = await original(path);
+    if (!result?.suggestions) return result;
+    return {
+      ...result,
+      suggestions: [{
+        id: "large-process:pid:104", title: "Large process", reason: "High memory use",
+        confidence: "low", actions: [action],
+      }],
+    };
+  }, async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={["/memory"]}>
+          <Routes><Route path="/memory" element={<Memory />} /></Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    await user.click(await screen.findByRole("button", { name: action.label }));
+    expect(screen.getByText(/Unsaved work may be lost/)).toBeInTheDocument();
+    const requests = () => mockApiFetch.mock.calls.filter(([path]) => path === "/memory/actions");
+    expect(requests()).toHaveLength(0);
+    await user.click(screen.getByRole("button", { name: "terminate" }));
+    await waitFor(() => expect(requests()).toHaveLength(1));
+    expect(JSON.parse(requests()[0][1].body)).toEqual({ ...action, confirmed: true });
+  });
+});

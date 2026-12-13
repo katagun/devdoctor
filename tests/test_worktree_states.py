@@ -148,6 +148,7 @@ UNREADABLE = NestedCheck(unreadable="node_modules/.cache")
                 integration=Integration.INTEGRATED,
                 status=CLEAN,
                 nesting=NOTHING_NESTED,
+                ignored_data=False,
             ),
             WorktreeState.INTEGRATED,
             id="integrated-and-clean",
@@ -189,6 +190,7 @@ def test_state_values_are_the_label_texts_from_the_spec():
     assert [state.value for state in WorktreeState] == [
         "integrated",
         "integrated, uncommitted changes",
+        "contains ignored files",
         "contains nested repository",
         "not integrated",
         "broken pointer",

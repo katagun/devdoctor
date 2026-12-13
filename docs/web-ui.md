@@ -30,8 +30,8 @@ devdoctor serve --port 8731 --no-browser
   providers and see the largest unclassified directories in your home folder.
   The report shows skipped or unreadable paths separately, with a count and
   up to ten examples.
-- **Memory** — RAM pressure state plus top live consumers by real RSS, with
-  safe fixes (quit the app, stop the container) instead of raw `kill`.
+- **Memory** — RAM pressure and top live consumers by RSS. **Terminate** shows
+  the process name and PID. Confirming sends SIGTERM and may lose unsaved work.
 - **Cleanup wizard** — the plan, per-entry prompts, and live output,
   step by step: the GUI form of `clean --execute`.
 - **History** — past cleanup runs, shared with the CLI's `history` log.

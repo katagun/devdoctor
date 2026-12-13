@@ -132,6 +132,7 @@ def action_to_dict(action: MemoryAction) -> dict[str, object]:
         "kind": action.kind,
         "label": action.label,
         "target_id": action.target_id,
+        "process_name": action.process_name,
         "estimated_bytes": action.estimated_bytes,
         "risk": action.risk,
     }
@@ -143,6 +144,7 @@ def action_from_dict(data: dict[str, Any]) -> MemoryAction:
         kind=cast(MemoryActionKind, data["kind"]),
         label=str(data["label"]),
         target_id=str(data["target_id"]),
+        process_name=data.get("process_name"),
         estimated_bytes=_optional_int(data.get("estimated_bytes")),
         risk=cast(MemoryActionRisk, data["risk"]),
     )

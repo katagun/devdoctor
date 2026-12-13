@@ -1271,3 +1271,49 @@ def test_discover_selected_mtime_matches_discover_when_a_sibling_head_is_unreada
 
     selected = GitWorktreeProvider(RealShell()).discover_selected(frozenset({str(done.path)}))
     assert selected == [e for e in everything if e.id == str(done.path)]
+
+
+@pytest.mark.parametrize(
+    "relative", [".env", "data/local.sqlite", "notes/keep\nme", "node_modules"]
+)
+def test_ignored_worktree_data_blocks_removal(app, projects, relative):
+    app.commit("Ignore local data", {".gitignore": ".env\n*.sqlite\nnotes/\nnode_modules\n"})
+    app.publish()
+    worktree = app.add_worktree(projects / "wt" / "feature", "feature")
+    target = worktree.path / relative
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text("local data")
+
+    entry = _entry(_discover()[0], worktree.path)
+
+    _assert_advice_shape(entry)
+    assert "contains ignored files" in entry.label
+    assert "git status --ignored" in _advice(entry)
+
+
+def test_ignored_file_appearing_after_scan_blocks_verification(app, projects):
+    app.commit("Ignore local files", {".gitignore": ".env.local\n"})
+    app.publish()
+    worktree = app.add_worktree(projects / "wt" / "feature", "feature")
+    entries, provider = _discover()
+    entry = _entry(entries, worktree.path)
+    assert entry.risk is Risk.RECLAIMABLE
+
+    (worktree.path / ".env.local").write_text("local settings")
+    refusal = provider.verify_removable(entry)
+
+    assert refusal == Refusal(RefusalKind.CHANGED, "contains ignored files")
+    _assert_advice_shape(provider.discover_selected(frozenset({entry.id}))[0])
+
+
+def test_ignored_query_failure_refuses_removal(app, projects):
+    app.publish()
+    worktree = app.add_worktree(projects / "wt" / "feature", "feature")
+    entry = _entry(_discover()[0], worktree.path)
+    shell = RecordingShell(
+        lambda argv: ShellResult(1, "", "unavailable") if "ls-files" in argv else None
+    )
+
+    refusal = GitWorktreeProvider(shell).verify_removable(entry)
+
+    assert refusal is not None and refusal.kind is RefusalKind.UNVERIFIED

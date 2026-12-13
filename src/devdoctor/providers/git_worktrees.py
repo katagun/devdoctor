@@ -27,6 +27,7 @@ from devdoctor.providers._git_queries import (
     MergeTreeContext,
     check_integration,
     common_git_dir,
+    has_ignored_data,
     head_commit_times,
     is_partial_clone,
     list_worktrees,
@@ -82,8 +83,8 @@ class GitWorktreeProvider(Provider):
     required_binary = "git"
     details = (
         "Lists the linked worktrees of repositories found under the project roots. A clean "
-        "worktree whose changes are already in the default branch is removable with "
-        "`git worktree remove`; every other worktree is advice-only. Never fetches."
+        "integrated worktree is removable unless it contains a nested repository or "
+        "ignored data outside recognized dependency and cache directories."
     )
 
     def __init__(self, shell: Shell, *, index: ProjectArtifactIndex | None = None) -> None:
@@ -249,8 +250,15 @@ class GitWorktreeProvider(Provider):
             if state is None:
                 facts = replace(facts, status=worktree_status(self._git, record.path))
                 state = classify(facts)
-            if state is None:  # integrated and clean: last, because it walks the tree
-                facts = replace(facts, nesting=check_nesting(record.path, registered))
+            if state is None:
+                nesting = check_nesting(record.path, registered)
+                facts = replace(
+                    facts,
+                    nesting=nesting,
+                    ignored_data=has_ignored_data(self._git, record.path)
+                    if nesting.found_nothing
+                    else None,
+                )
                 state = classify(facts)
         except GitQueryError as exc:
             facts = replace(facts, failure=str(exc))

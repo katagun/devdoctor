@@ -28,7 +28,8 @@
 <h2>Edge cases already handled</h2>
 <ul>
 <li>Unused Docker volumes are reviewed and removed <b>individually</b>. Anonymous volumes are reclaimable; named volumes are dangerous and stay off by default.</li>
-<li>A git worktree holding another repository is never offered. Removable worktrees are re-checked immediately before removal; one that changed after the scan is skipped.</li>
+<li>A nested repository or ignored data such as <code>.env</code> files and local databases blocks worktree removal. Only whole ignored directories named <code>node_modules</code>, <code>__pycache__</code>, <code>.pytest_cache</code>, <code>.mypy_cache</code> or <code>.ruff_cache</code> are exempt from the ignored data check. DevDoctor repeats both checks before removal.</li>
+<li>If <code>uv cache dir</code> cannot identify the active cache, DevDoctor shows the fallback location as advice only.</li>
 <li>Covering entries (e.g. the Time Machine all-but-newest bundle) are prompted before what they cover; approving the bundle resolves the rest as skipped.</li>
 <li><code>recipe</code> always emits a <b>fully commented-out</b> script.</li>
 <li>Without a terminal, <code>--execute</code> refuses unless <code>--yes</code> is passed — unattended runs cannot happen by accident.</li>

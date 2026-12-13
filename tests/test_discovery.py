@@ -755,3 +755,28 @@ def test_an_empty_selection_never_discovers():
             raise AssertionError("an empty selection must not run discover()")
 
     assert _Exploding(FakeShell(), "s", []).discover_selected(frozenset()) == []
+
+
+def test_reconciliation_reads_hardlink_records_linearly(monkeypatch):
+    """Count inode lookups instead of asserting a machine-dependent time budget."""
+    from devdoctor.types import HardlinkRecord
+
+    lookups = 0
+    key = HardlinkRecord.key
+
+    def counted_key(record):
+        nonlocal lookups
+        lookups += 1
+        return key.__get__(record)
+
+    monkeypatch.setattr(HardlinkRecord, "key", property(counted_key))
+    records = tuple(HardlinkRecord(1, i, 1, 2, (f"/store/{i}",)) for i in range(256))
+    # Two partial records inside a single entry together own all links to inode 0.
+    records += (HardlinkRecord(1, 0, 1, 2, ("/store/alias",)),)
+    entry = dataclasses.replace(_e("store", "one", 256), hardlinks=records)
+
+    [result] = discovery._reconcile_shared_usage([entry])
+
+    assert result.shared_bytes == 255
+    assert result.reclaimable_bytes == 1
+    assert lookups <= 2 * len(records)

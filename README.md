@@ -108,9 +108,10 @@ still fetch missing objects). It needs git 2.36 or later.
 
 | State | Offered as |
 |---|---|
-| integrated, clean, nothing nested inside | **reclaimable**: `git worktree remove <path>`, never `--force` |
+| integrated, clean, no nested repositories or protected ignored data | **reclaimable**: `git worktree remove <path>`, never `--force` |
 | integrated, uncommitted changes | advice |
 | contains nested repository | advice |
+| contains ignored files outside recognized dependency and cache directories | advice |
 | not integrated | advice |
 | locked, broken pointer, no default branch, git error, unverifiable | advice |
 
@@ -119,7 +120,10 @@ still fetch missing objects). It needs git 2.36 or later.
 `git merge-tree` detects this for squash and rebase merges too on git 2.38 or
 later; older git and partial clones detect only true merges and fast-forwards.
 A worktree holding another repository or worktree, even under an ignored path,
-is never offered, because `git worktree remove` would delete it. The contents of
+is never offered, because `git worktree remove` would delete it.
+Ignored files such as `.env` and local databases also block removal. The only
+exceptions are whole ignored directories named `node_modules`, `__pycache__`,
+`.pytest_cache`, `.mypy_cache` or `.ruff_cache`. The contents of
 a removable worktree are counted once, under the worktree, instead of again by
 their own providers. Cleanup re-checks each worktree immediately before removing
 it, so one that changed after the scan is skipped.

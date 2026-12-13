@@ -35,9 +35,12 @@ snapshots hold the measured change down. See the
 - Unused Docker volumes are reviewed and removed **individually**. Anonymous
   volumes are reclaimable; named volumes are dangerous and stay off by
   default because they may contain durable application data.
-- A git worktree holding another repository is never offered, because `git
-  worktree remove` would delete it. Removable worktrees are re-checked
-  immediately before removal; one that changed after the scan is skipped.
+- A nested repository or ignored data such as `.env` files and local databases
+  blocks worktree removal. Only whole ignored directories named `node_modules`,
+  `__pycache__`, `.pytest_cache`, `.mypy_cache` or `.ruff_cache` are exempt
+  from the ignored data check. DevDoctor repeats both checks before removal.
+- If `uv cache dir` cannot identify the active cache, DevDoctor shows the
+  fallback location as advice only.
 - Covering entries (e.g. the Time Machine all-but-newest bundle) are
   prompted before what they cover; approving the bundle resolves the rest as
   skipped, declining prompts each one individually.
