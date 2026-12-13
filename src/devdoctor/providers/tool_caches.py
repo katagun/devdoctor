@@ -12,7 +12,6 @@ from devdoctor.providers.agent_sessions import _opencode_data_dir
 from devdoctor.providers.base import Provider, _stat_kwargs, guard_deletions
 from devdoctor.sizer import (
     SizeResult,
-    allocated_bytes,
     size_file_from_stat,
     size_many,
     size_path_detailed,
@@ -857,18 +856,9 @@ class OpenClawTranscriptBackupsProvider(Provider):
 
     def discover(self) -> list[Entry]:
         entries: list[Entry] = []
-        seen_directories: set[str] = set()
-        for state in _openclaw.state_directories():
-            agents = state / "agents"
-            if agents.is_symlink():
-                continue
-            for directory in sorted(agents.glob("*/sessions")):
-                if directory.parent.is_symlink() or directory.is_symlink():
-                    continue
-                real_directory = os.path.realpath(directory)
-                if real_directory in seen_directories:
-                    continue
-                seen_directories.add(real_directory)
+        for agent in _openclaw.agent_directories():
+            directory = agent / "sessions"
+            if not directory.is_symlink():
                 entry = self._backup_entry(directory)
                 if entry is not None:
                     entries.append(entry)
@@ -900,37 +890,18 @@ class OpenClawTranscriptBackupsProvider(Provider):
         if not files:
             return None
 
-        allocations = {(st.st_dev, st.st_ino): allocated_bytes(st) for st in files.values()}
-        hardlinks = tuple(
-            HardlinkRecord(
-                st.st_dev, st.st_ino, allocations[st.st_dev, st.st_ino], st.st_nlink, (str(path),)
-            )
-            for path, st in files.items()
-            if st.st_nlink > 1
-        )
-        size = sum(allocations.values())
         count = len(files)
         noun = "file" if count == 1 else "files"
-        return Entry(
-            provider=self.name,
-            id=str(directory),
-            path=directory,
+        return _openclaw.history_entry(
+            self.name,
+            directory,
+            files,
             label=f"OpenClaw transcript repair backups · {count:,} {noun}",
-            size_bytes=size,
-            mtime=max(st.st_mtime for st in files.values()),
-            risk=self.risk,
-            recipe=[],
-            usage=DiskUsage(size, None),
-            actions=(
-                AdviceAction(
-                    "OpenClaw keeps the original transcript here when it repairs a session. "
-                    "These copies can hold conversation history. "
-                    "Keep them available for recovery until you have reviewed them."
-                ),
+            advice=(
+                "OpenClaw keeps the original transcript here when it repairs a session. "
+                "These copies can hold conversation history. "
+                "Keep them available for recovery until you have reviewed them."
             ),
-            hardlinks=hardlinks,
-            coverage_paths=tuple(files),
-            **_stat_kwargs(directory),
         )
 
 

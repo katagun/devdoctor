@@ -11,6 +11,9 @@ See [RELEASING.md](RELEASING.md) for the release process.
 
 ### Added
 
+- `openclaw-sessions` reports transcript and trajectory files by age, with
+  separate sizes for session indexes and agent databases. All entries are
+  advice only. DevDoctor reads file metadata and leaves retention to OpenClaw.
 - The Snapshots page shows which providers grew most over the last three to
   seven snapshots on the same machine. Open a provider to check its current files.
 

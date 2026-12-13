@@ -70,6 +70,7 @@ in Cargo’s Git cache also protects the registry files grouped with it.
 | `openclaw-gateway-logs` | Gateway service logs, dated structured logs, and numbered archives in known OpenClaw log directories. Advice only. | dangerous |
 | `openclaw-node-compile-cache` | OpenClaw's state-directory and namespaced Node compile caches on macOS and Linux, sized for advice only | dangerous |
 | `openclaw-npm-plugin-packages` | OpenClaw's managed npm plugin packages and dependencies on macOS and Linux, sized for advice only | dangerous |
+| `openclaw-sessions` | Transcript and trajectory files by age, legacy session indexes and agent databases. Advice only. | dangerous |
 | `openclaw-transcript-backups` | OpenClaw's legacy transcript-repair backups, one advice-only entry per agent's sessions directory | dangerous |
 | `opencode-sessions` | OpenCode's session database with read-only age counts from the legacy `session` or newer `session_v2` table | dangerous |
 | `opencode-logs` | OpenCode diagnostic logs, sized for advice only on macOS and Linux | dangerous |
@@ -167,6 +168,20 @@ directory. One advice-only entry per store includes the legacy shared
 Files shared by hard links within a store are counted once. Generic project
 dependency cleanup skips the managed stores because OpenClaw loads plugins from
 them. [OpenClaw plugin dependency resolution](https://docs.openclaw.ai/plugins/dependency-resolution)
+
+Run `devdoctor scan --provider openclaw-sessions --json` for a metadata-only
+inventory under `OPENCLAW_STATE_DIR` or the standard `.openclaw` and
+`.openclaw-*` profiles under `OPENCLAW_HOME` or your home directory. Within
+each agent's `sessions/` directory, the newest modification time among
+a transcript, its reset or deleted archives, and adjacent trajectory and
+pointer files determines their age group. DevDoctor never follows pointers.
+It measures `sessions.json` and `agent/openclaw-agent.sqlite` separately,
+including the database's WAL and SHM files. Database sizes can include
+other agent state. No age group offers deletion. File age cannot show
+whether a session is active. Use `openclaw sessions cleanup --dry-run` in
+the matching profile to preview OpenClaw's own retention decisions.
+See [OpenClaw session storage](https://docs.openclaw.ai/concepts/session)
+and [session maintenance](https://docs.openclaw.ai/cli/sessions).
 
 Run `devdoctor scan --provider openclaw-transcript-backups --json` to measure
 files named `<session>.jsonl.bak-<pid>-<timestamp>` in the standard
