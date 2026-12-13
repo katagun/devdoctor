@@ -23,6 +23,7 @@ import tomllib
 from collections.abc import Iterable, Iterator
 from contextlib import closing
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 
 from devdoctor.providers import _openclaw
@@ -480,13 +481,58 @@ class OpenCodeSessionsProvider(Provider):
 # Strip the suffix first so a trajectory and its transcript share one age.
 _OPENCLAW_SUFFIX = re.compile(
     r"\.(?:trajectory-path\.json|(?:trajectory\.)?jsonl"
-    r"(?:\.(?:deleted|reset)\.\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}(?:\.\d{3})?Z)?)\Z"
+    r"(?:\.(?P<kind>deleted|reset)\."
+    r"(?P<stamp>[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}-[0-9]{2}-[0-9]{2}(?:\.[0-9]{3})?Z))?)\Z"
 )
 _OPENCLAW_STEM = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}(?:-topic-[A-Za-z0-9.!~*'()_%+-]*)?")
-_OPENCLAW_ADVICE = (
-    "OpenClaw may still use this history. File age cannot establish inactivity. "
-    "Preview retention with openclaw sessions cleanup --dry-run in the matching profile."
-)
+_OPENCLAW_ID = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")
+_OPENCLAW_KINDS = {
+    "history": "history",
+    "reset": "reset archives",
+    "deleted": "deleted archives",
+}
+
+
+def _openclaw_advice(agent: Path) -> str:
+    """Suggest only a preview. Never turn an arbitrary directory name into CLI text."""
+    guidance = (
+        "Age cannot show whether a session is protected. "
+        "Check the store and planned actions in the same OpenClaw environment."
+    )
+    fallback = guidance + " Select the matching profile and agent in OpenClaw before previewing."
+    if not _OPENCLAW_ID.fullmatch(agent.name):
+        return fallback
+    selector = ""
+    if not os.environ.get("OPENCLAW_STATE_DIR"):
+        # An explicit config can point at another profile. Never guess a selector.
+        if os.environ.get("OPENCLAW_CONFIG_PATH"):
+            return fallback
+        state = agent.parent.parent.name
+        profile = "default"
+        if state != ".openclaw":
+            profile = state.removeprefix(".openclaw-")
+            if profile == "default" or not _OPENCLAW_ID.fullmatch(profile):
+                return fallback
+        selector = f" --profile {profile}"
+    return f"{guidance} Run openclaw{selector} sessions cleanup --dry-run --agent {agent.name}"
+
+
+def _openclaw_history_key(name: str) -> tuple[str, str, float | None] | None:
+    """Keep distinct resets and deletions separate from the current transcript."""
+    suffix = _OPENCLAW_SUFFIX.search(name)
+    if suffix is None or not _OPENCLAW_STEM.fullmatch(name[: suffix.start()]):
+        return None
+    stamp = suffix["stamp"]
+    archived = None
+    if stamp:
+        # Renaming a transcript preserves its old mtime. OpenClaw encodes the
+        # archive time in UTC with hyphens in place of the clock's colons.
+        try:
+            date, clock = stamp.split("T")
+            archived = datetime.fromisoformat(f"{date}T{clock.replace('-', ':')}").timestamp()
+        except ValueError:
+            return None
+    return name[: suffix.start()], suffix["kind"] or "history", archived
 
 
 class OpenClawTaskRunsProvider(Provider):
@@ -523,11 +569,12 @@ class OpenClawTaskRunsProvider(Provider):
 class OpenClawSessionsProvider(Provider):
     name = "openclaw-sessions"
     family = "agent-sessions"
-    description = "OpenClaw transcript and trajectory files by age, plus agent databases"
+    description = "OpenClaw history, reset and deleted archives by age, plus agent databases"
     platforms = ("darwin", "linux")
     risk = Risk.DANGEROUS
     details = (
-        "Groups related transcript and trajectory files by their newest modification time. "
+        "Groups transcripts with their trajectories. Reset and deleted archives are aged "
+        "separately using the later of archive time and modification time. "
         "Reports agent databases and legacy indexes separately. Reads only metadata. "
         "All ages are advice only, even past the session retention floor."
     )
@@ -536,9 +583,10 @@ class OpenClawSessionsProvider(Provider):
         now = time.time()
         entries: list[Entry] = []
         for agent in _openclaw.agent_directories():
+            advice = _openclaw_advice(agent)
             sessions = agent / "sessions"
             if _real_dir(sessions):
-                entries.extend(self._history(sessions, now))
+                entries.extend(self._history(sessions, now, advice))
                 index = sessions / "sessions.json"
                 if (st := _regular_file(index)) is not None:
                     entries.append(
@@ -547,7 +595,7 @@ class OpenClawSessionsProvider(Provider):
                             index,
                             {index: st},
                             label=f"OpenClaw session index · {agent.name}",
-                            advice=_OPENCLAW_ADVICE,
+                            advice=advice,
                         )
                     )
             db = agent / "agent" / "openclaw-agent.sqlite"
@@ -558,26 +606,23 @@ class OpenClawSessionsProvider(Provider):
                         db,
                         dict(_sqlite_files(db, st)),
                         label=f"OpenClaw agent database · {agent.name}",
-                        advice="The database can include other agent state. " + _OPENCLAW_ADVICE,
+                        advice="The database can include other agent state. " + advice,
                     )
                 )
         return entries
 
-    def _history(self, directory: Path, now: float) -> list[Entry]:
+    def _history(self, directory: Path, now: float, advice: str) -> list[Entry]:
         try:
             paths = sorted(directory.iterdir())
         except OSError:
             self._note_skipped([directory])
             return []
 
-        groups: dict[str, dict[Path, os.stat_result]] = {}
+        groups: dict[tuple[str, str, float | None], dict[Path, os.stat_result]] = {}
         skipped: list[Path] = []
         for path in paths:
-            suffix = _OPENCLAW_SUFFIX.search(path.name)
-            if suffix is None:
-                continue
-            stem = path.name[: suffix.start()]
-            if not _OPENCLAW_STEM.fullmatch(stem):
+            key = _openclaw_history_key(path.name)
+            if key is None:
                 continue
             try:
                 st = path.lstat()
@@ -585,25 +630,39 @@ class OpenClawSessionsProvider(Provider):
                 skipped.append(path)
                 continue
             if stat_mod.S_ISREG(st.st_mode):
-                groups.setdefault(stem, {})[path] = st
+                groups.setdefault(key, {})[path] = st
         self._note_skipped(skipped)
 
-        buckets: dict[tuple[int, int | None], dict[Path, os.stat_result]] = {b: {} for b in BUCKETS}
-        for files in groups.values():
-            newest = max(st.st_mtime for st in files.values())
-            buckets[_age_bucket(newest, now)].update(files)
-        return [
-            _openclaw.history_entry(
-                self.name,
-                directory,
-                files,
-                bucket=_bucket_id(*bucket),
-                label=f"OpenClaw history · {directory.parent.name} · {_bucket_words(*bucket)}",
-                advice=_OPENCLAW_ADVICE,
-            )
-            for bucket, files in buckets.items()
-            if files
-        ]
+        buckets: dict[tuple[str, str], dict[Path, os.stat_result]] = {}
+        newest: dict[tuple[str, str], float] = {}
+        for (_, kind, archived), files in groups.items():
+            age_from = max(st.st_mtime for st in files.values())
+            if archived is not None:
+                age_from = max(age_from, archived)
+            bucket = kind, _bucket_id(*_age_bucket(age_from, now))
+            buckets.setdefault(bucket, {}).update(files)
+            newest[bucket] = max(newest.get(bucket, age_from), age_from)
+
+        entries = []
+        for kind, title in _OPENCLAW_KINDS.items():
+            for bounds in BUCKETS:
+                age = _bucket_id(*bounds)
+                bucket = kind, age
+                if bucket not in buckets:
+                    continue
+                label = f"OpenClaw {title} · {directory.parent.name} · {_bucket_words(*bounds)}"
+                entries.append(
+                    _openclaw.history_entry(
+                        self.name,
+                        directory,
+                        buckets[bucket],
+                        bucket=age if kind == "history" else f"{kind}:{age}",
+                        newest=newest[bucket],
+                        label=label,
+                        advice=advice,
+                    )
+                )
+        return entries
 
 
 __all__ = [
