@@ -54,8 +54,10 @@ devdoctor review --port 8731 --provider pip-cache --provider pnpm-store
 Give the user the printed link. Add `--open` if they ask you to open it.
 The link takes them to a preview where they choose what to confirm. If the
 UI is stopped, ask the user to start it with `devdoctor serve --port 8731`
-and then create a new link. Use the local Disk page if their installed
-DevDoctor does not yet support review links.
+and then create a new link. If the UI is running but the agent sandbox
+blocks loopback, give the user the review command to run in a local terminal.
+Keep their sandbox settings intact. If review links are unavailable, use
+the local Disk page.
 
 ## Compare disk use over a task
 

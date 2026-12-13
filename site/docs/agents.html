@@ -24,10 +24,12 @@
 </table>
 <p>Use a local session on the affected machine. The skill reports free space on the working directory’s volume and summarizes what configured providers found. It distinguishes allocated size, known reclaim estimates, <b>Unknown</b> estimates, and advice. Locations on another or unidentified volume are labeled separately.</p>
 <p>The reporter omits paths, labels, recipes, diagnostic text, and custom catalogue provider names. The agent client may send the returned summary to its model. For full details, open the Disk page or run <code>devdoctor scan</code> in your local terminal.</p>
+<p>If Claude Code reports <code>Unknown command: /devdoctor</code>, check that the whole skill directory is installed and start a normal session. In the client pilot, Claude Code 2.1.133 did not load this user skill with <code>--bare</code>.</p>
 <h2>Open recommendations in DevDoctor</h2>
 <p>Use the port shown by the running local UI. Pass the suggested provider IDs using up to six repeatable <code>--provider</code> options.</p>
 <pre><code>devdoctor review --port 8731 --provider pip-cache --provider pnpm-store</code></pre>
 <p>Give the user the printed link, or add <code>--open</code> to open it on request. DevDoctor previews up to two of the largest findings per provider. The link contains an opaque token and lasts up to 15 minutes while that local instance is running. Create a fresh link if it expires or the findings change. Start a stopped UI with <code>devdoctor serve --port 8731</code>.</p>
+<p>The review command needs access to the running UI on <code>127.0.0.1</code>. A sandbox can allow the scan while blocking this connection. If the UI is already running, give the user the review command to run in their terminal. Keep their network restrictions in place.</p>
 <p>The user selects entries and confirms in DevDoctor. Advice and dangerous entries are guidance only. Afterward, the local summary shows outcomes, measured free-space change, and remaining footprints when available. Share just the outcome counts and free-space change if needed.</p>
 <h2>Compare disk usage before and after a task</h2>
 <p>Run <code>devdoctor task-disk baseline</code> from the affected workspace before the task. Add <code>--worktree PATH</code> for each linked checkout involved. Keep the printed ID, then run <code>devdoctor task-disk compare --from BASELINE --json</code> from the same workspace.</p>
