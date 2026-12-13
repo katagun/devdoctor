@@ -37,6 +37,8 @@ def _payload(path: Path) -> None:
         ("codex-desktop-update-staging", "desktop-apps", Risk.DANGEROUS),
         ("codex-app-server-daemon-packages", "agents", Risk.DANGEROUS),
         ("codex-cli-storage", "agents", Risk.DANGEROUS),
+        ("opencode-bin-cache", "agents", Risk.DANGEROUS),
+        ("openclaw-task-runs", "agents", Risk.DANGEROUS),
         ("codex-runtimes-cache", "agents", Risk.RECLAIMABLE),
         ("grok-build-bundled-skills", "agents", Risk.DANGEROUS),
         ("grok-build-cli-binaries", "agents", Risk.DANGEROUS),
@@ -384,7 +386,18 @@ def test_codex_cli_reports_only_selected_directories_as_advice(
         monkeypatch.setenv("CODEX_HOME", str(codex))
         _payload(default / "plugins")
 
-    expected = {codex / name for name in ("computer-use", "plugins", ".tmp", "cache")}
+    expected = {
+        codex / name
+        for name in (
+            "computer-use",
+            "plugins",
+            ".tmp",
+            "cache",
+            "visualizations",
+            "shell_snapshots",
+            "vendor_imports",
+        )
+    }
     for path in expected | {codex / "sessions", codex / "worktrees"}:
         _payload(path)
     (codex / "auth.json").write_text("{}")
@@ -543,3 +556,47 @@ def test_grok_build_bundled_skills_skips_redirected_paths(
     link.symlink_to(other, target_is_directory=True)
 
     assert _provider("grok-build-bundled-skills").discover() == []
+
+
+def test_codex_storage_skips_redirected_and_non_directory_paths(tmp_path, monkeypatch):
+    monkeypatch.setenv("CODEX_HOME", "~/custom")
+    codex = tmp_path / "home/custom"
+    _payload(codex / "vendor_imports")
+    (codex / "visualizations").symlink_to(codex / "vendor_imports", target_is_directory=True)
+    (codex / "shell_snapshots").write_text("not a directory")
+    [entry] = _provider("codex-cli-storage").discover()
+    assert entry.path == codex / "vendor_imports"
+
+
+@pytest.mark.parametrize("configured", [False, True])
+def test_opencode_bin_cache_is_scoped_and_advice_only(tmp_path, monkeypatch, configured):
+    default = tmp_path / "home/.cache"
+    base = tmp_path / "custom cache" if configured else default
+    if configured:
+        monkeypatch.setenv("XDG_CACHE_HOME", str(base))
+        _payload(default / "opencode/bin")
+    else:
+        monkeypatch.delenv("XDG_CACHE_HOME")
+    root = base / "opencode/bin"
+    provider = _provider("opencode-bin-cache")
+    assert not provider.discover()
+    root.mkdir(parents=True)
+    assert not provider.discover()
+    _payload(root / "tools")
+    _payload(root.parent / "other")
+    (root / "copy").hardlink_to(root / "tools/blob")
+    (root / "link").symlink_to(root.parent / "other", target_is_directory=True)
+    [entry] = provider.discover()
+    assert entry.path == root
+    assert entry.footprint_bytes == 512
+    assert entry.reclaimable_bytes is None
+    assert len(entry.actions) == 1 and isinstance(entry.actions[0], AdviceAction)
+
+
+@pytest.mark.parametrize("link", ["opencode", "opencode/bin"])
+def test_opencode_bin_cache_ignores_redirected_paths(tmp_path, link):
+    _payload(tmp_path / "external/opencode/bin")
+    redirect = tmp_path / "cache" / link
+    redirect.parent.mkdir(parents=True)
+    redirect.symlink_to(tmp_path / "external" / link, target_is_directory=True)
+    assert not _provider("opencode-bin-cache").discover()

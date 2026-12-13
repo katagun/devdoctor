@@ -12,6 +12,7 @@ from devdoctor.providers.agent_sessions import (
     CodexRuntimeStateProvider,
     CodexSessionsProvider,
     OpenClawSessionsProvider,
+    OpenClawTaskRunsProvider,
     OpenCodeSessionsProvider,
 )
 from devdoctor.providers.base import PathProvider, Provider
@@ -51,6 +52,7 @@ from devdoctor.providers.tool_caches import (
     OpenClawNodeCompileCacheProvider,
     OpenClawNpmPluginPackagesProvider,
     OpenClawTranscriptBackupsProvider,
+    OpenCodeBinCacheProvider,
     OpenCodeLogsProvider,
     PnpmStoreProvider,
     UvCacheProvider,
@@ -93,6 +95,7 @@ _CLASS_PROVIDERS: list[type[Provider]] = [
     LMStudioProvider,
     OllamaProvider,
     OpenClawSessionsProvider,
+    OpenClawTaskRunsProvider,
     OpenCodeSessionsProvider,
     NodeModulesProvider,
     NuGetCacheProvider,
@@ -100,6 +103,7 @@ _CLASS_PROVIDERS: list[type[Provider]] = [
     OpenClawNodeCompileCacheProvider,
     OpenClawNpmPluginPackagesProvider,
     OpenClawTranscriptBackupsProvider,
+    OpenCodeBinCacheProvider,
     OpenCodeLogsProvider,
     PnpmStoreProvider,
     TerraformProvider,

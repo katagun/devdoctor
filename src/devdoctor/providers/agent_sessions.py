@@ -489,6 +489,37 @@ _OPENCLAW_ADVICE = (
 )
 
 
+class OpenClawTaskRunsProvider(Provider):
+    name = "openclaw-task-runs"
+    family = "agents"
+    description = "OpenClaw task run databases"
+    platforms = ("darwin", "linux")
+    risk = Risk.DANGEROUS
+    details = (
+        "Reports tasks/runs.sqlite and its WAL and SHM files together for each profile. "
+        "Reads file metadata only and never offers cleanup."
+    )
+
+    def discover(self) -> list[Entry]:
+        entries = []
+        for state in _openclaw.state_directories():
+            db = state / "tasks" / "runs.sqlite"
+            if not _real_dir(state) or not _real_dir(db.parent):
+                continue
+            if (st := _regular_file(db)) is None:
+                continue
+            entries.append(
+                _openclaw.history_entry(
+                    self.name,
+                    db,
+                    dict(_sqlite_files(db, st)),
+                    label=f"OpenClaw task runs · {state.name}",
+                    advice="This database can contain active task state. Let OpenClaw manage it.",
+                )
+            )
+        return entries
+
+
 class OpenClawSessionsProvider(Provider):
     name = "openclaw-sessions"
     family = "agent-sessions"
@@ -581,6 +612,7 @@ __all__ = [
     "CodexRuntimeStateProvider",
     "CodexSessionsProvider",
     "OpenClawSessionsProvider",
+    "OpenClawTaskRunsProvider",
     "OpenCodeSessionsProvider",
     "SessionRecord",
     "bucket_entries",
