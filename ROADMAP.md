@@ -17,8 +17,10 @@ The backlog lives in [GitHub Issues](https://github.com/katagun/devdoctor/issues
 - **Storage growth** — the Snapshots page ranks increases and flags caches
   that repeatedly shrink and refill.
 
-- **OpenClaw history** — transcript and trajectory sizes by age, with
-  indexes and agent databases reported separately. All entries are advice only.
+- **OpenClaw retention review** — session history, reset archives and
+  deleted archives have separate age groups. DevDoctor suggests an OpenClaw
+  dry run for the matching profile and agent. Session protections vary by
+  OpenClaw version and store format, so all entries remain advice only.
 
 - **Codex desktop storage on macOS** — sizes local artifact sessions as advice
   only and offers cleanup for six caches verified to rebuild on restart.
@@ -102,8 +104,6 @@ The backlog lives in [GitHub Issues](https://github.com/katagun/devdoctor/issues
   that the Codex browser cache rebuilds and navigation still works in a
   signed-in test profile before offering cleanup.
   ([#83](https://github.com/katagun/devdoctor/issues/83))
-- **OpenClaw session retention** — verify which sessions OpenClaw protects
-  during maintenance before considering any cleanup integration.
 
 ## Release work
 

@@ -70,7 +70,7 @@
 <tr><td><code>openclaw-gateway-logs</code></td><td>Gateway service logs, dated structured logs, and numbered archives in known OpenClaw log directories. Advice only.</td></tr>
 <tr><td><code>openclaw-node-compile-cache</code></td><td>OpenClaw's state-directory and namespaced Node compile caches on macOS and Linux, sized for advice only</td></tr>
 <tr><td><code>openclaw-npm-plugin-packages</code></td><td>OpenClaw's managed npm plugin packages and dependencies on macOS and Linux, sized for advice only</td></tr>
-<tr><td><code>openclaw-sessions</code></td><td>Transcript and trajectory files by age, legacy session indexes and agent databases. Advice only.</td></tr>
+<tr><td><code>openclaw-sessions</code></td><td>Session history, reset archives and deleted archives by age, plus indexes and agent databases. Advice only.</td></tr>
 <tr><td><code>openclaw-task-runs</code></td><td>Task run database and its WAL and SHM files per OpenClaw profile. Advice only.</td></tr>
 <tr><td><code>openclaw-transcript-backups</code></td><td>OpenClaw's legacy transcript-repair backups, one advice-only entry per agent's sessions directory</td></tr>
 <tr><td><code>opencode-sessions</code></td><td>OpenCode's session database with read-only age counts from the legacy <code>session</code> or newer <code>session_v2</code> table</td></tr>
@@ -119,8 +119,16 @@ devdoctor scan --provider codex-desktop-component-data --json</code></pre>
 
 <h2>Check OpenClaw session history</h2>
 <pre><code>devdoctor scan --provider openclaw-sessions --json</code></pre>
-<p>DevDoctor reads file metadata under <code>OPENCLAW_STATE_DIR</code> or the standard <code>.openclaw</code> and <code>.openclaw-*</code> profiles under <code>OPENCLAW_HOME</code> or your home directory. Within each agent's <code>sessions/</code> directory, the newest modification time among a transcript, its reset or deleted archives, and adjacent trajectory and pointer files determines their age group. DevDoctor never follows pointers. It measures <code>sessions.json</code> and <code>agent/openclaw-agent.sqlite</code> separately, including WAL and SHM files. Database sizes can include other agent state.</p>
-<p>No age group offers deletion. File age cannot show whether a session is active. Use <code>openclaw sessions cleanup --dry-run</code> in the matching profile to preview OpenClaw's own retention decisions. See <a href="https://docs.openclaw.ai/concepts/session">OpenClaw session storage</a> and <a href="https://docs.openclaw.ai/cli/sessions">session maintenance</a>.</p>
+<p>DevDoctor reads file metadata under <code>OPENCLAW_STATE_DIR</code> or the standard <code>.openclaw</code> and <code>.openclaw-*</code> profiles under <code>OPENCLAW_HOME</code> or your home directory.</p>
+<ul>
+<li><strong>History</strong> groups each transcript with its adjacent trajectory and pointer files by their newest modification time. DevDoctor never follows pointers.</li>
+<li><strong>Reset and deleted archives</strong> appear separately. Renaming a file can preserve an old modification time, so the age bucket and <code>--older-than</code> use the later of the UTC archive timestamp and the newest related write.</li>
+<li><strong>Indexes and databases</strong> include <code>sessions.json</code> and <code>agent/openclaw-agent.sqlite</code> with its WAL and SHM files. Database sizes can include other agent state.</li>
+</ul>
+<p><strong>Review retention in OpenClaw.</strong> DevDoctor suggests a dry run for the matching profile and agent where possible. For example, to inspect the <code>work</code> agent in the <code>study</code> profile, run the following in the same OpenClaw environment.</p>
+<pre><code>openclaw --profile study sessions cleanup --dry-run --agent work</code></pre>
+<p>Check the reported store and each planned action. A zero count can mean the selected store differs from the files on disk. OpenClaw can protect active work, pinned sessions and external conversation threads. Behavior depends on the installed version and store format. In isolated tests, <code>--active-key</code> kept an old cron session out of age pruning in 2026.12.10 with SQLite, while 2026.5.7 still proposed pruning it in a legacy store.</p>
+<p>DevDoctor never runs this command or offers deletion for OpenClaw sessions. <code>DEVDOCTOR_SESSION_RETENTION_DAYS</code> does not change that. See <a href="https://docs.openclaw.ai/concepts/session">OpenClaw session storage</a> and <a href="https://docs.openclaw.ai/cli/sessions">session maintenance</a>.</p>
 
 <h2>Check OpenClaw task runs</h2>
 <pre><code>devdoctor scan --provider openclaw-task-runs --json</code></pre>

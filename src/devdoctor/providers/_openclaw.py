@@ -77,6 +77,7 @@ def history_entry(
     label: str,
     advice: str,
     bucket: str | None = None,
+    newest: float | None = None,
 ) -> Entry:
     """Only claim the regular files measured, including hard-linked names."""
     allocations = {(st.st_dev, st.st_ino): allocated_bytes(st) for st in files.values()}
@@ -94,7 +95,7 @@ def history_entry(
         path=path,
         label=label,
         size_bytes=size,
-        mtime=max(st.st_mtime for st in files.values()),
+        mtime=newest if newest is not None else max(st.st_mtime for st in files.values()),
         risk=Risk.DANGEROUS,
         recipe=[],
         usage=DiskUsage(size, None),

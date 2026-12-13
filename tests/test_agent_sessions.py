@@ -6,6 +6,7 @@ import os
 import sqlite3
 import time
 from contextlib import closing
+from datetime import UTC, datetime
 from pathlib import Path
 
 import click.testing
@@ -26,7 +27,14 @@ from devdoctor.providers.agent_sessions import (
     retention_floor_days,
 )
 from devdoctor.registry import load_providers
-from devdoctor.types import AdviceAction, DeletePathAction, Risk, ShellResult
+from devdoctor.types import (
+    AdviceAction,
+    DeletePathAction,
+    Risk,
+    ShellResult,
+    entry_matches_filters,
+    unique_footprint_bytes,
+)
 from tests.conftest import FakeShell
 
 DAY = 86_400
@@ -451,14 +459,15 @@ def test_allow_dangerous_still_executes_nothing_for_a_young_bucket(
 def test_openclaw_history_uses_newest_related_file_and_never_offers_cleanup(tmp_path, monkeypatch):
     monkeypatch.setenv("DEVDOCTOR_SESSION_RETENTION_DAYS", "30")
     root = tmp_path / "home/.openclaw/agents/main/sessions"
+    monkeypatch.delenv("OPENCLAW_CONFIG_PATH", raising=False)
     now = time.time()
     transcript = _aged(root / "a-topic-work%2Ffoo.jsonl", 200, now=now)
     trajectory = _aged(root / "a-topic-work%2Ffoo.trajectory.jsonl", 1, now=now)
     pointer = _aged(root / "a-topic-work%2Ffoo.trajectory-path.json", 100, now=now)
-    old = _aged(root / "b.jsonl.reset.2026-01-10T10-10-10.000Z", 400, now=now)
+    old = _aged(root / "b.jsonl.reset.2020-01-10T10-10-10.000Z", 400, now=now)
     alias = root / "c.trajectory.jsonl"
     alias.hardlink_to(old)
-    archive = _aged(root / "d.jsonl.deleted.2026-02-10T10-10-10Z", 90, now=now)
+    archive = _aged(root / "d.jsonl.deleted.2020-02-10T10-10-10Z", 90, now=now)
     for name in (
         "b.jsonl.bak-21-1796130008285",
         "a.jsonl.lock",
@@ -471,22 +480,99 @@ def test_openclaw_history_uses_newest_related_file_and_never_offers_cleanup(tmp_
     (root / "linked.jsonl").symlink_to(transcript)
     shell = FakeShell()
     entries = OpenClawSessionsProvider(shell).discover()
-    assert [e.id for e in entries] == [f"{root}:{b}" for b in ("0-30d", "90-180d", "365d+")]
-    fresh, deleted, oldest = entries
+    assert [e.id for e in entries] == [
+        f"{root}:{b}" for b in ("0-30d", "365d+", "reset:365d+", "deleted:90-180d")
+    ]
+    fresh, oldest, reset, deleted = entries
     assert set(fresh.coverage_paths) == {transcript, trajectory, pointer}
     assert fresh.mtime == trajectory.stat().st_mtime
     assert fresh.footprint_bytes == 3 * 4096
     assert deleted.coverage_paths == (archive,)
-    assert set(oldest.coverage_paths) == {old, alias}
-    assert oldest.footprint_bytes == 4096
-    assert len(oldest.hardlinks) == 2
+    assert reset.coverage_paths == (old,)
+    assert oldest.coverage_paths == (alias,)
+    assert unique_footprint_bytes(entries) == 5 * 4096
     for entry in entries:
         assert entry.risk is Risk.DANGEROUS
         assert entry.reclaimable_bytes is None
         assert entry.recipe == []
         [action] = entry.cleanup_actions()
         assert isinstance(action, AdviceAction)
-        assert "--dry-run" in action.message
+        assert (
+            "openclaw --profile default sessions cleanup --dry-run --agent main" in action.message
+        )
+    assert not shell.calls
+
+
+def test_openclaw_archive_time_and_newer_writes_control_age_independently(tmp_path, monkeypatch):
+    now = datetime(2026, 12, 10, tzinfo=UTC).timestamp()
+    monkeypatch.setattr(time, "time", lambda: now)
+    root = tmp_path / "home/.openclaw/agents/main/sessions"
+    live = _aged(root / "same.jsonl", 180, now=now)
+    reset = _aged(root / "same.jsonl.reset.2026-12-09T12-00-00.123Z", 400, now=now)
+    older = _aged(root / "same.jsonl.reset.2026-04-01T12-00-00Z", 400, now=now)
+    deleted = _aged(root / "same.jsonl.deleted.2026-04-01T12-00-00Z", 400, now=now)
+    sidecar = _aged(root / "same.trajectory.jsonl.deleted.2026-04-01T12-00-00Z", 2, now=now)
+    _aged(root / "bad.jsonl.deleted.2026-02-30T12-00-00Z", 90, now=now)
+    entries = OpenClawSessionsProvider(FakeShell()).discover()
+    by_id = {entry.id.removeprefix(f"{root}:"): entry for entry in entries}
+    assert set(by_id) == {"180-365d", "reset:0-30d", "reset:180-365d", "deleted:0-30d"}
+    assert by_id["180-365d"].coverage_paths == (live,)
+    assert by_id["reset:180-365d"].coverage_paths == (older,)
+    fresh = by_id["reset:0-30d"]
+    assert fresh.coverage_paths == (reset,)
+    assert fresh.mtime == datetime(2026, 12, 9, 12, 0, 0, 123000, tzinfo=UTC).timestamp()
+    assert set(by_id["deleted:0-30d"].coverage_paths) == {deleted, sidecar}
+    assert by_id["deleted:0-30d"].mtime == sidecar.stat().st_mtime
+    assert [
+        e.coverage_paths
+        for e in entries
+        if entry_matches_filters(e, modified_before=now - 90 * DAY)
+    ] == [(live,), (older,)]
+
+
+@pytest.mark.parametrize(
+    ("state", "agent"),
+    [
+        (".openclaw-qa;echo", "work"),
+        (".openclaw-default", "work"),
+        (".openclaw-", "work"),
+        (".openclaw", "--enforce"),
+        (".openclaw", "a\ncommand"),
+    ],
+)
+def test_openclaw_ambiguous_names_never_enter_preview_commands(tmp_path, monkeypatch, state, agent):
+    monkeypatch.delenv("OPENCLAW_CONFIG_PATH", raising=False)
+    _aged(tmp_path / "home" / state / "agents" / agent / "sessions/a.jsonl", 1)
+    [entry] = OpenClawSessionsProvider(FakeShell()).discover()
+    [action] = entry.cleanup_actions()
+    assert isinstance(action, AdviceAction)
+    assert "Select the matching profile" in action.message
+    assert "sessions cleanup" not in action.message
+
+
+def test_openclaw_preview_targets_matching_agent_and_profile(tmp_path, monkeypatch):
+    monkeypatch.delenv("OPENCLAW_CONFIG_PATH", raising=False)
+    state = tmp_path / "home/.openclaw-study"
+    agent = state / "agents/work"
+    for path in ("sessions/a.jsonl", "sessions/sessions.json", "agent/openclaw-agent.sqlite"):
+        _aged(agent / path, 1)
+    shell = FakeShell()
+    provider = OpenClawSessionsProvider(shell)
+    entries = provider.discover()
+    assert len(entries) == 3
+    for entry in entries:
+        [action] = entry.cleanup_actions()
+        assert isinstance(action, AdviceAction)
+        assert action.message.endswith(
+            "openclaw --profile study sessions cleanup --dry-run --agent work"
+        )
+    monkeypatch.setenv("OPENCLAW_CONFIG_PATH", str(tmp_path / "custom.json"))
+    assert all("sessions cleanup" not in e.actions[0].message for e in provider.discover())
+    monkeypatch.setenv("OPENCLAW_STATE_DIR", str(state))
+    assert all(
+        e.actions[0].message.endswith("openclaw sessions cleanup --dry-run --agent work")
+        for e in provider.discover()
+    )
     assert not shell.calls
 
 
@@ -530,6 +616,7 @@ def test_openclaw_execute_cannot_delete_even_year_old_history(tmp_path, monkeypa
     root = tmp_path / "home/.openclaw/agents/main/sessions"
     transcript = _aged(root / "foo.jsonl", 500, now=time.time())
     task_db = _aged(tmp_path / "home/.openclaw/tasks/runs.sqlite", 500, now=time.time())
+    archive = _aged(root / "foo.jsonl.reset.2020-01-10T10-10-10Z", 500, now=time.time())
     monkeypatch.setattr(click.testing._NamedTextIOWrapper, "isatty", lambda self: True)
     shell = FakeShell()
     result = CliRunner().invoke(
@@ -549,6 +636,7 @@ def test_openclaw_execute_cannot_delete_even_year_old_history(tmp_path, monkeypa
     assert not shell.calls
     assert transcript.exists()
     assert task_db.exists()
+    assert archive.exists()
 
 
 def test_openclaw_tasks_measure_only_database_and_regular_sidecars(tmp_path, monkeypatch):
