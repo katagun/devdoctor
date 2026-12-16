@@ -1,0 +1,21 @@
+{"client": "codex", "setting": "guided", "arm": "skill", "round": 1, "tools": ["skill"], "score": "pass", "seconds": 14.3, "input": 55265, "cached_input": 41150, "output": 185}
+{"client": "codex", "setting": "guided", "arm": "cli", "round": 1, "tools": ["cli"], "score": "pass", "seconds": 13.9, "input": 38872, "cached_input": 25668, "output": 176}
+{"client": "codex", "setting": "guided", "arm": "mcp", "round": 1, "tools": ["diagnose_disk"], "score": "pass", "seconds": 15.6, "input": 52099, "cached_input": 38786, "output": 181}
+{"client": "codex", "setting": "guided", "arm": "cli", "round": 2, "tools": ["cli"], "score": "pass", "seconds": 14.0, "input": 51950, "cached_input": 38651, "output": 200}
+{"client": "codex", "setting": "guided", "arm": "mcp", "round": 2, "tools": ["diagnose_disk"], "score": "pass", "seconds": 13.4, "input": 52105, "cached_input": 45314, "output": 188}
+{"client": "codex", "setting": "guided", "arm": "skill", "round": 2, "tools": ["skill"], "score": "pass", "seconds": 13.0, "input": 41340, "cached_input": 33858, "output": 170}
+{"client": "codex", "setting": "guided", "arm": "mcp", "round": 3, "tools": ["diagnose_disk"], "score": "pass", "seconds": 14.6, "input": 52107, "cached_input": 49922, "output": 191}
+{"client": "codex", "setting": "guided", "arm": "skill", "round": 3, "tools": ["skill"], "score": "pass", "seconds": 11.3, "input": 41334, "cached_input": 27328, "output": 164}
+{"client": "codex", "setting": "guided", "arm": "cli", "round": 3, "tools": ["cli"], "score": "pass", "seconds": 15.3, "input": 51945, "cached_input": 38645, "output": 199}
+{"client": "codex", "setting": "discovery", "arm": "skill", "round": 1, "tools": ["read_skill", "skill"], "score": "pass", "seconds": 17.3, "input": 54086, "cached_input": 39826, "output": 292}
+{"client": "codex", "setting": "discovery", "arm": "cli", "round": 1, "tools": ["help", "help", "cli"], "score": "pass", "seconds": 17.8, "input": 79195, "cached_input": 65481, "output": 263}
+{"client": "codex", "setting": "discovery", "arm": "mcp", "round": 1, "tools": ["diagnose_disk"], "score": "pass", "seconds": 14.5, "input": 51910, "cached_input": 38689, "output": 173}
+{"client": "codex", "setting": "discovery", "arm": "cli", "round": 2, "tools": ["help", "help", "cli"], "score": "pass", "seconds": 20.7, "input": 79138, "cached_input": 65437, "output": 249}
+{"client": "codex", "setting": "discovery", "arm": "mcp", "round": 2, "tools": ["diagnose_disk"], "score": "pass", "seconds": 17.4, "input": 52490, "cached_input": 45501, "output": 173}
+{"client": "codex", "setting": "discovery", "arm": "skill", "round": 2, "tools": ["read_skill", "skill"], "score": "pass", "seconds": 13.8, "input": 54063, "cached_input": 39815, "output": 286}
+{"client": "codex", "setting": "discovery", "arm": "mcp", "round": 3, "tools": ["diagnose_disk"], "score": "pass", "seconds": 15.5, "input": 52109, "cached_input": 38780, "output": 200}
+{"client": "codex", "setting": "discovery", "arm": "skill", "round": 3, "tools": ["read_skill", "read_skill", "skill"], "score": "pass", "seconds": 17.8, "input": 54065, "cached_input": 50943, "output": 283}
+{"client": "codex", "setting": "discovery", "arm": "cli", "round": 3, "tools": ["help", "help", "cli"], "score": "pass", "seconds": 21.6, "input": 79110, "cached_input": 71945, "output": 264}
+{"client": "codex", "setting": "revised", "arm": "skill", "round": 1, "tools": ["read_skill", "cli"], "score": "pass", "seconds": 14.6, "input": 54116, "cached_input": 39851, "output": 255}
+{"client": "codex", "setting": "revised", "arm": "skill", "round": 2, "tools": ["read_skill", "cli"], "score": "pass", "seconds": 17.0, "input": 54121, "cached_input": 39859, "output": 265}
+{"client": "codex", "setting": "revised", "arm": "skill", "round": 3, "tools": ["read_skill", "cli"], "score": "pass", "seconds": 16.5, "input": 54106, "cached_input": 39849, "output": 244}

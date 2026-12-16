@@ -9,6 +9,15 @@ See [RELEASING.md](RELEASING.md) for the release process.
 
 ## [Unreleased]
 
+### Added
+
+- Run `devdoctor diagnose --json` for a compact disk report with free space,
+  reclaim estimates and no local paths. The agent skill uses this command
+  first and falls back to its bundled reporter for older installations.
+- Install the optional `mcp` extra for an experimental read-only stdio server
+  with five tools for diagnosis, findings, provider details, task comparisons
+  and capability discovery. See the [agent setup guide](docs/agents.md).
+
 ## [0.9.0] - 2026-12-13
 
 ### Added

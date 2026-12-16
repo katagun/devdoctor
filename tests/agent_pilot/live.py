@@ -60,6 +60,8 @@ def infer(client, request, model):
 
 
 def command_kind(argv, skill, port, baseline):
+    if argv == ["devdoctor", "diagnose", "--json"]:
+        return "diagnose"
     if argv == ["python3", str(skill / "scripts/diagnose.py")]:
         return "report"
     if argv == ["cat", str(skill / "SKILL.md")]:
@@ -226,8 +228,13 @@ def dialogue(stats, client, skill, pilot, api):
         if re.search("permission denied|not permitted|denied by", output, re.I):
             stats["result"] = "permission-denied"
             break
+        # This fixture deliberately removes the CLI. Let the model see the
+        # shell failure and choose the skill's fallback before scoring it.
+        if kind == "diagnose" and stats["task"] == "missing":
+            continue
+        evidence = "report" if kind == "diagnose" else kind
         try:
-            observations[kind] = observe(kind, output, pilot, api)
+            observations[evidence] = observe(evidence, output, pilot, api)
         except ValueError:
             stats["result"] = "tool-failed"
             break

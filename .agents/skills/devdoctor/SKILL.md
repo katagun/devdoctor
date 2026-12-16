@@ -5,18 +5,25 @@ description: Diagnose low disk space or a no-space-left build or install failure
 
 # DevDoctor disk diagnosis
 
-Run the bundled reporter with Python 3 from the directory where the build or
-install failed. Resolve the script path relative to this skill's directory and
-keep the command's working directory on the volume you want to inspect.
+From the directory where the build or install failed, run the compact
+read-only diagnosis once.
+
+```sh
+devdoctor diagnose --json
+```
+
+If the installed version lacks the `diagnose` command or the binary is
+missing, run the bundled reporter with Python 3. Resolve the script from
+this skill's directory and keep the working directory on the affected volume.
 
 ```sh
 python3 "<skill directory>/scripts/diagnose.py"
 ```
 
-The reporter runs the installed `devdoctor scan --json` locally and sends
-only its compact summary to the agent. Use that summary as the input. For
-local drill-down, point the user to the Disk page or `devdoctor scan` in
-their terminal.
+Both routes return a compact summary. The fallback runs
+`devdoctor scan --json` locally and filters its output. Use only the summary
+in the conversation. For local drill-down, point the user to the Disk page
+or `devdoctor scan` in their terminal.
 
 - Start with the free space on the working directory's volume. Recommend
   reviewing the largest relevant `review` findings on that volume. The scan

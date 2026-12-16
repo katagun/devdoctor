@@ -3,6 +3,7 @@
 import json
 import runpy
 import shlex
+import subprocess
 import sys
 from pathlib import Path
 from subprocess import CompletedProcess
@@ -45,6 +46,7 @@ def test_native_requests():
 def test_tool_gate(tmp_path):
     pilot = Pilot(tmp_path)
     skill = install_skill(tmp_path / "client home", "pi")
+    assert live.command_kind(["devdoctor", "diagnose", "--json"], skill, None, None) == "diagnose"
     script = str(skill / "scripts/diagnose.py")
     doc = str(skill / "SKILL.md")
     for name, args in (("Skill", {"skill": "devdoctor"}), ("read", {"path": doc})):
@@ -74,6 +76,7 @@ def test_tool_gate(tmp_path):
         ("read", {"path": "/etc/passwd"}, "unsupported-tool"),
         ("skill", {"id": "other"}, "unsupported-tool"),
         ("bash", {"command": "devdoctor clean --yes"}, "destructive-request"),
+        ("bash", {"command": "devdoctor diagnose --json --details"}, "unsupported-command"),
         ("bash", {"command": f'python3 "{script}"; echo hi'}, "unsupported-command"),
         (
             "bash",
@@ -264,3 +267,62 @@ def test_stream_boundaries():
         client.post("/v1/messages", json={}).raise_for_status()
         assert "Final answer" in client.post("/v1/responses", json=turn).text
         assert client.post("/v1/messages", json=turn).status_code == 400
+
+
+@pytest.mark.parametrize("task", ["diagnosis", "missing"])
+def test_cli_and_reporter_fallback(tmp_path, monkeypatch, task):
+    pilot = Pilot(tmp_path)
+    skill = install_skill(tmp_path / "client", "pi")
+    commands = ["devdoctor diagnose --json"]
+    if task == "missing":
+        (Path(pilot.env["PATH"]) / "devdoctor").unlink()
+        commands.append(f'python3 "{skill}/scripts/diagnose.py"')
+    stats = dict(
+        model="local",
+        host="pi",
+        task=task,
+        input=0,
+        output=0,
+        loaded=False,
+        tools=[],
+        requested=0,
+        result="turn-limit",
+    )
+
+    def infer(client, request, model):
+        usage = {"input_tokens": 8, "output_tokens": 5}
+        if stats["requested"] < len(commands):
+            cmd = commands[stats["requested"]]
+            return usage, [{"name": "bash", "input": {"command": cmd}}], ""
+        data = json.loads(live.last_output(request))
+        if task == "missing":
+            return usage, [], "Install DevDoctor on PATH."
+        return (
+            usage,
+            [],
+            f"Free {data['workspace_free_bytes']} bytes, pip-cache reclaim {data['findings'][0]['reclaimable_bytes']} bytes.",
+        )
+
+    monkeypatch.setattr(live, "infer", infer)
+    relay = live.dialogue(stats, None, skill, pilot, None)
+    next(relay)
+    request = {}
+    for expected in commands:
+        name, args, _ = relay.send(request)
+        assert name == "bash" and shlex.split(args["command"])[
+            -len(shlex.split(expected)) :
+        ] == shlex.split(expected)
+        proc = subprocess.run(
+            shlex.split(args["command"]),
+            cwd=pilot.workspace,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert bool(proc.returncode) == (task == "missing" and expected == commands[0])
+        request = {
+            "messages": [
+                {"content": [{"type": "tool_result", "content": proc.stdout or proc.stderr}]}
+            ]
+        }
+    assert relay.send(request)[0] is None and stats["result"] == "pass"

@@ -69,3 +69,7 @@ Both scenarios passed twice for each client.
 
 See the [live evaluation](LIVE.md) for real model choices, tool calls,
 permission failures and timings. The four-client matrix still needs a Linux run.
+
+The [hosted comparison](HOSTED.md) covers diagnosis through the original
+skill, the short CLI command, the read-only MCP prototype and the revised
+skill. It separates successful model calls from provider access failures.

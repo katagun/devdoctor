@@ -25,6 +25,9 @@
 <p>Use a local session on the affected machine. The skill reports free space on the working directory’s volume and summarizes what configured providers found. It distinguishes allocated size, known reclaim estimates, <b>Unknown</b> estimates, and advice. Locations on another or unidentified volume are labeled separately.</p>
 <p>The reporter omits paths, labels, recipes, diagnostic text, and custom catalogue provider names. The agent client may send the returned summary to its model. For full details, open the Disk page or run <code>devdoctor scan</code> in your local terminal.</p>
 <p>If Claude Code reports <code>Unknown command: /devdoctor</code>, check that the whole skill directory is installed and start a normal session. In the client pilot, Claude Code 2.1.133 did not load this user skill with <code>--bare</code>.</p>
+<h2>Direct diagnosis and optional MCP prototype</h2>
+<p>In a source checkout, run <code>devdoctor diagnose --json</code> for the compact report. For the experimental stdio server install <code>uv sync --frozen --extra mcp</code>, then register the absolute path to <code>.venv/bin/devdoctor-mcp</code> in your client with the affected workspace as its working directory.</p>
+<p>The five read-only tools diagnose disk usage, list findings, describe shipped providers, compare an existing task baseline and report server capabilities. See the <a href="https://github.com/katagun/devdoctor/blob/main/docs/agents.md#direct-diagnosis-and-optional-mcp-prototype">setup and tool arguments</a>. Cleanup and baseline creation remain outside MCP.</p>
 <h2>Open recommendations in DevDoctor</h2>
 <p>Use the port shown by the running local UI. Pass the suggested provider IDs using up to six repeatable <code>--provider</code> options.</p>
 <pre><code>devdoctor review --port 8731 --provider pip-cache --provider pnpm-store</code></pre>

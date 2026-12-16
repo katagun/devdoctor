@@ -33,6 +33,50 @@ If Claude Code reports `Unknown command: /devdoctor`, check that the whole
 skill directory is installed and start a normal session. In the client pilot,
 Claude Code 2.1.133 did not load this user skill with `--bare`.
 
+## Direct diagnosis and optional MCP prototype
+
+Run `devdoctor diagnose --json` from the affected workspace for the same
+compact report without locating a skill script. See the
+[CLI reference](cli-reference.md#devdoctor-diagnose--compact-disk-report).
+This command and the experimental MCP server are available from this
+checkout. The v0.9.0 release still needs the bundled skill script.
+
+To try the local stdio server, install the optional extra from the checkout.
+
+```sh
+uv sync --frozen --extra mcp
+```
+
+Register the absolute path to the installed executable in your client. For
+clients that accept `mcpServers`, replace the example checkout path below.
+
+```json
+{
+  "mcpServers": {
+    "devdoctor": {
+      "command": "/path/to/devdoctor/.venv/bin/devdoctor-mcp"
+    }
+  }
+}
+```
+
+Set the server's working directory to the affected workspace using your
+client's launch settings. The server reads local configuration and can
+scan configured caches outside that workspace. The client can send the
+returned summaries to its model. Use a trusted environment and PATH.
+
+| Tool | Input and result |
+| --- | --- |
+| `diagnose_disk` | No arguments. Returns the compact CLI report. |
+| `list_findings` | Pass `kind` as `review`, `advice-only` or `restricted`. Runs a fresh scan and returns up to 20 findings. |
+| `get_provider_details` | Pass a shipped `provider` ID. Returns catalogue metadata. Disabled with a custom YAML catalogue. |
+| `compare_disk_usage` | Pass an existing `baseline` ID from the same workspace. Returns aggregate changes and unknown counts. |
+| `get_capabilities` | No arguments. Lists server tools, version and read-only status. |
+
+All five tools use stdio. The server accepts no arbitrary path or shell
+command. Capture baselines separately using the CLI. Review and cleanup
+remain outside the server.
+
 ## Open recommendations in DevDoctor
 
 When asked to review your suggestions, use the port shown by the running
