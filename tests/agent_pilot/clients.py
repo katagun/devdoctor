@@ -16,6 +16,7 @@ from tests.agent_pilot.workflow import PRIVATE, Pilot, install_skill, local_api
 
 QUESTION = "Why did this build run out of disk space? Give me a review link and track task growth."
 MODEL = "claude-sonnet-4-6"
+SHELLS = {"pi": "bash", "opencode": "shell", "claude": "Bash", "codex": "exec_command"}
 
 
 def client_command(host, home, url, env, *, needs_review):
@@ -120,47 +121,39 @@ def tool_output(request):
     return result["content"].strip()
 
 
+def shell_args(host, pilot, argv):
+    """Run the same argv and isolated environment as the terminal reference."""
+    command = shlex.join(["/usr/bin/env", "-i", *(f"{k}={v}" for k, v in pilot.env.items()), *argv])
+    if host == "codex":
+        return {"cmd": command, "login": False, "yield_time_ms": 10000}
+    return {"command": command}
+
+
 def dialogue(host, skill, pilot, steps):
     request = yield
     if host == "opencode":
         assert "Diagnose low disk space" in json.dumps(request)
-        request = yield "skill", {"id": "devdoctor"}
+        request = yield "skill", {"id": "devdoctor"}, ""
     # A successful process exit alone can also mean "unknown skill".
     context = json.dumps(request)
     assert "scripts/diagnose.py" in context and "Keep the diagnosis read-only" in context
     assert str(skill) in context
-    tools = {"codex": "exec_command", "claude": "Bash", "pi": "bash", "opencode": "shell"}
-    tool = tools[host]
+    tool = SHELLS[host]
     assert tool in {item.get("name") for item in request["tools"]}
     argv = next(steps)
     while True:
-        # Give DevDoctor the same isolated environment as the terminal reference.
-        command = shlex.join(
-            ["/usr/bin/env", "-i", *(f"{k}={v}" for k, v in pilot.env.items()), *argv]
-        )
-        args = (
-            {"cmd": command, "login": False, "yield_time_ms": 10000}
-            if host == "codex"
-            else {"command": command}
-        )
-        request = yield tool, args
+        request = yield tool, shell_args(host, pilot, argv), ""
         assert PRIVATE not in json.dumps(request)
         output = tool_output(request)
         try:
             argv = steps.send(output)
         except StopIteration:
             break
-    yield None, {}
+    yield None, {}, DONE
 
 
-@pytest.mark.parametrize("host", ["codex", "claude", "opencode", "pi"])
-@pytest.mark.parametrize("scenario", ["workflow", "missing-cli"])
-def test_client(tmp_path, host, scenario):
-    assert shutil.which(host), f"Install {host} before running this pilot"
-    home = tmp_path / "client-home"
-    skill = install_skill(home, host)
-    pilot = Pilot(tmp_path)
-    env = {
+def client_env(home, tmp_path):
+    return {
         "HOME": str(home),
         "PATH": os.environ["PATH"],
         "SHELL": "/bin/bash",
@@ -173,6 +166,16 @@ def test_client(tmp_path, host, scenario):
         "XDG_DATA_HOME": str(home / ".local/share"),
         "XDG_STATE_HOME": str(home / ".local/state"),
     }
+
+
+@pytest.mark.parametrize("host", ["codex", "claude", "opencode", "pi"])
+@pytest.mark.parametrize("scenario", ["workflow", "missing-cli"])
+def test_client(tmp_path, host, scenario):
+    assert shutil.which(host), f"Install {host} before running this pilot"
+    home = tmp_path / "client-home"
+    skill = install_skill(home, host)
+    pilot = Pilot(tmp_path)
+    env = client_env(home, tmp_path)
     needs_review = scenario == "workflow"
     with local_api(pilot.env, pilot.workspace) if needs_review else nullcontext() as api:
         steps = pilot.steps(skill, api) if needs_review else pilot.missing_cli(skill)

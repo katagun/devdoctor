@@ -1,4 +1,4 @@
-"""Minimal local streaming responses for a scripted client. No external model calls."""
+"""Stream a single tool call or a final answer back to a real client."""
 
 import json
 import threading
@@ -8,7 +8,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 DONE = "devdoctor-pilot-complete"
 
 
-def responses(name, args, num):
+def responses(name, args, num, text):
     base = {
         "id": f"resp_{num}",
         "object": "response",
@@ -30,7 +30,7 @@ def responses(name, args, num):
             type="message",
             id=f"msg_{num}",
             role="assistant",
-            content=[{"type": "output_text", "text": DONE}],
+            content=[{"type": "output_text", "text": text}],
         )
     yield dict(type="response.output_item.added", output_index=0, item=item)
     yield dict(type="response.output_item.done", output_index=0, item=item)
@@ -39,7 +39,7 @@ def responses(name, args, num):
     )
 
 
-def messages(name, args, num):
+def messages(name, args, num, text):
     usage = dict(input_tokens=100, output_tokens=10)
     yield dict(
         type="message_start",
@@ -58,7 +58,7 @@ def messages(name, args, num):
         delta = dict(type="input_json_delta", partial_json=json.dumps(args))
     else:
         block = dict(type="text", text="")
-        delta = dict(type="text_delta", text=DONE)
+        delta = dict(type="text_delta", text=text)
     yield dict(type="content_block_start", index=0, content_block=block)
     yield dict(type="content_block_delta", index=0, delta=delta)
     yield dict(type="content_block_stop", index=0)
@@ -87,17 +87,17 @@ def local_model(dialogue):
                 size = int(self.headers["Content-Length"])
                 assert 0 < size <= 2_000_000
                 request = json.loads(self.rfile.read(size))
-                name, args, num = None, {}, 0
+                name, args, answer, num = None, {}, DONE, 0
                 if request.get("tools"):
                     with lock:
                         turns += 1
                         num = turns
-                        name, args = dialogue.send(request)
+                        name, args, answer = dialogue.send(request)
                 encode = responses if self.path.endswith("/responses") else messages
                 self.send_response(200)
                 self.send_header("Content-Type", "text/event-stream")
                 self.end_headers()
-                for event in encode(name, args, num):
+                for event in encode(name, args, num, answer):
                     line = f"event: {event['type']}\ndata: {json.dumps(event)}\n\n"
                     self.wfile.write(line.encode())
             except Exception as exc:
