@@ -72,19 +72,17 @@ def _compare(shell: Shell, baseline: str) -> dict[str, object]:
 
 
 def _dispatch(shell: Shell, name: str, args: dict[str, Any]) -> dict[str, object]:
-    match name:
-        case "diagnose_disk":
-            return diagnosis.diagnose(shell)
-        case "list_findings":
-            return diagnosis.diagnose(shell, kind=args["kind"], limit=20)
-        case "get_provider_details":
-            return _provider(shell, args["provider"])
-        case "compare_disk_usage":
-            return _compare(shell, args["baseline"])
-        case "get_capabilities":
-            return {"version": __version__, "read_only": True, "tools": list(_TOOLS)}
-        case _:
-            raise ValueError("Unsupported tool")
+    if name == "diagnose_disk":
+        return diagnosis.diagnose(shell)
+    if name == "list_findings":
+        return diagnosis.diagnose(shell, kind=args["kind"], limit=20)
+    if name == "get_provider_details":
+        return _provider(shell, args["provider"])
+    if name == "compare_disk_usage":
+        return _compare(shell, args["baseline"])
+    if name == "get_capabilities":
+        return {"version": __version__, "read_only": True, "tools": list(_TOOLS)}
+    raise ValueError("Unsupported tool")
 
 
 def build_server(shell: Shell) -> Server[Any]:

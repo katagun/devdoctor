@@ -63,8 +63,9 @@ def test_diagnose_matches_portable_projection(tmp_path, monkeypatch):
     result = CliRunner().invoke(cli.build_cli(FakeShell()), ["diagnose", "--json"])
     assert result.exit_code == 0 and PRIVATE not in result.output
     data = json.loads(result.stdout)
-    assert data.pop("workspace_free_bytes") > 0
-    assert data.pop("schema_version") == 1 and data == expected
+    free = data["workspace_free_bytes"]
+    assert free > 0
+    assert data == {"schema_version": 1, "workspace_free_bytes": free, **expected}
     assert data["status"] == "partial"
     assert data["unknown_reclaim_estimate_count"] == 4
     assert [f["provider"] for f in data["findings"]] == ["cache", "second", "guide", "restricted"]
@@ -177,8 +178,10 @@ async def test_installed_mcp_stdio_and_cli(tmp_path):
         actual = await session.call_tool("diagnose_disk", {})
         pilot.check_redaction(actual.content[0].text)
         data = actual.structuredContent
-        assert data.pop("workspace_free_bytes") > 0 and expected.pop("workspace_free_bytes") > 0
-        assert data == expected
+        # Disk availability can change between the CLI and stdio scans.
+        free = data["workspace_free_bytes"]
+        assert free > 0 and expected["workspace_free_bytes"] > 0
+        assert data == {**expected, "workspace_free_bytes": free}
         more = await session.call_tool("list_findings", {"kind": "review"})
         assert more.structuredContent["findings"] == data["findings"]
         assert [row["provider"] for row in data["findings"]] == ["pip-cache"]
