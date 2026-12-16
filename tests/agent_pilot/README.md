@@ -67,7 +67,5 @@ Both scenarios passed twice for each client.
 | OpenCode | 2.4.3 | `Use the devdoctor skill` | The standalone client requested the skill separately before using its shell tool. |
 | Pi | 1.10.0 | `/skill:devdoctor` | The user skill resolved with extensions and MCP disabled. |
 
-The client matrix still needs a Linux run. To evaluate the need for MCP,
-compare live-model sessions with the same terminal task. Record discovery
-failures, permission prompts, successful diagnoses and time to a usable
-review. Keep assessment data free of local paths and raw logs.
+See the [live evaluation](LIVE.md) for real model choices, tool calls,
+permission failures and timings. The four-client matrix still needs a Linux run.
