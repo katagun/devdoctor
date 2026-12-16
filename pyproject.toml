@@ -37,10 +37,15 @@ dev = [
   "httpx-sse>=0.4",
   "pyinstaller>=6.20.0",
   "httpx2>=2.0.0",
+  "mcp>=1.26,<2",
+]
+mcp = [
+  "mcp>=1.26,<2",
 ]
 
 [project.scripts]
 devdoctor = "devdoctor.cli:main"
+devdoctor-mcp = "devdoctor.mcp_server:main"
 
 [tool.hatch.build]
 artifacts = ["/src/devdoctor/web/_static/dist/**"]

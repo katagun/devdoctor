@@ -35,6 +35,9 @@ devdoctor memory workloads --json
 devdoctor memory plan --workload-id &quot;$WORKLOAD&quot; --json</code></pre>
 <p>Add <code>--record</code> to save a scan observation. Repeat <code>--provider</code> to scope a scan, snapshot or plan. For a custom workload use <code>--custom-required-bytes</code> in place of <code>--workload-id</code>. After the user reviews one suggested action, pass its JSON object to <code>devdoctor memory action --action "$ACTION" --confirm --json</code>. Unsupported or failed actions return status 2.</p>
 
+<h2><code>diagnose</code> — compact disk report</h2>
+<p>Run <code>devdoctor diagnose --json</code> from the affected workspace. The read-only report gives free bytes and up to two findings per kind, prioritizing the workspace volume. A null reclaim estimate means unknown. Check <code>status</code> for <code>partial</code> or <code>unavailable</code> even on a zero exit. Local paths, labels, diagnostic text and cleanup actions are omitted. A custom YAML catalogue also hides provider IDs.</p>
+
 <h2><code>scan</code> — read-only inventory</h2>
 <p>Prints a Rich table of all known caches, sorted by size. Never deletes anything. Prefer <code>--json</code> when piping or capturing (the table truncates).</p>
 <pre><code>devdoctor scan

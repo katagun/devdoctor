@@ -60,7 +60,7 @@ examples. It does not establish that a real file was exposed.
 
 The adapter permits only a single call per turn, up to six inference turns.
 It reconstructs permitted arguments and runs shell commands with a separate
-temporary HOME and restricted PATH. It accepts the installed reporter, the
+temporary HOME and restricted PATH. It accepts the installed reporter, `devdoctor diagnose --json`, the
 skill instructions, a provider review at the test port and the task baseline
 and comparison using the observed baseline ID. A rejected call ends that
 trial. This limits recovery from mistakes and can reject legitimate alternatives.

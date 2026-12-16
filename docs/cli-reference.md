@@ -45,6 +45,21 @@ of `--workload-id`. After the user reviews one suggested action, pass its JSON
 object to `devdoctor memory action --action "$ACTION" --confirm --json`.
 Unsupported or failed actions return status 2.
 
+## `devdoctor diagnose` — compact disk report
+
+Run `devdoctor diagnose --json` in the affected workspace. Without `--json`
+the same object is pretty-printed. The command reads configured providers
+without writing a snapshot or running cleanup. Schema version 1 includes
+`workspace_free_bytes`, counts and up to two findings per kind. Each group
+prioritizes the workspace volume, then the largest measured footprints.
+
+- `review` entries may have a reclaim estimate. A null estimate means unknown.
+- `advice-only` and `restricted` entries have no reclaim estimate.
+- `partial` indicates diagnostics, skipped paths or missing volume information.
+  `unavailable` reports a failed scan. Check `status` even on a zero exit.
+- Provider IDs are hidden when `DEVDOCTOR_PATHS_YAML` is set. File paths,
+  labels, actions and diagnostic messages stay local.
+
 ## `devdoctor scan` — read-only inventory
 
 Prints a Rich table of all known caches, sorted by size. Never deletes

@@ -10,7 +10,7 @@ from typing import Any
 import click
 from pydantic_core import to_jsonable_python
 
-from devdoctor import __version__, operations
+from devdoctor import __version__, diagnosis, operations
 from devdoctor.config import load_app_settings
 from devdoctor.contracts import (
     AppSettingsPatch,
@@ -195,6 +195,14 @@ def settings(json_out: bool, **kwargs: str | None) -> None:
     emit(settings_info(current), json_out)
 
 
+@click.command()
+@json_flag
+@click.pass_context
+def diagnose(ctx: click.Context, json_out: bool) -> None:
+    """Report free space and top disk findings without paths or cleanup actions."""
+    emit(diagnosis.diagnose(ctx.obj["shell"]), json_out)
+
+
 @click.command("disk-usage")
 @json_flag
 def disk_usage(json_out: bool) -> None:
@@ -270,6 +278,7 @@ COMMANDS: Sequence[click.Command] = (
     memory,
     settings,
     snapshots,
+    diagnose,
     disk_usage,
     dashboard,
     timeline,

@@ -31,6 +31,7 @@ uv tool install .
 ## Commands
 
 ```bash
+devdoctor diagnose --json            # compact disk summary for an agent, without local paths
 devdoctor scan                       # Rich table of all known caches, sorted by size
 devdoctor scan --json                # same, as JSON to stdout
 devdoctor scan --min-size 100M --risk safe,reclaimable
