@@ -54,6 +54,7 @@ class DiskDashboardProviderTotal:
     footprint_bytes: int | None = None
     reclaimable_bytes: int | None = None
     shared_bytes: int = 0
+    unknown_reclaimable_entries: int | None = None
 
 
 @dataclass(frozen=True)

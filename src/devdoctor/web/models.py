@@ -105,6 +105,7 @@ class DiskDashboardProviderTotalInfo(BaseModel):
     footprint_bytes: int | None = None
     reclaimable_bytes: int | None = None
     shared_bytes: int = 0
+    unknown_reclaimable_entries: int | None = None
 
 
 class DiskDashboardSummaryInfo(BaseModel):
@@ -275,6 +276,7 @@ class RefreshInfo(BaseModel):
 
 
 class DoneInfo(BaseModel):
+    persisted: bool = True
     results: list[ResultInfo]
     estimated_reclaimed_bytes: int
     bytes_verified: bool
@@ -365,6 +367,7 @@ class AuditResult(AuditRow):
 
 
 class AuditInfo(BaseModel):
+    persisted: bool = True
     schema_version: int = 1
     type: Literal["cleanup"]
     at: str

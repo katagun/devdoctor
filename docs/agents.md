@@ -170,10 +170,16 @@ plan and post `{"confirmed":true}` to `/confirm` only after approval.
 Use `/cancel` to stop. An unanswered polling decision expires after 15 minutes.
 
 On HTTP 409, check the current job or repeat the preview. When `state` is
-`finished`, inspect `audit` for outcomes and measured space changes. Finished
-jobs remain available across restarts while the same store retains the audit.
-If a request times out or the record is missing, check history before retrying
-any operation that could change data.
+`finished`, inspect `audit` for outcomes and measured space changes. If
+`audit.persisted` is false, the history write failed. The JSON CLI reports
+the same flag as `persisted` on its cleanup result. Save the returned result
+and avoid repeating the operation.
+
+The server keeps the last 16 job outcomes in memory. After eviction or
+restart, only jobs recorded in the current store remain available. HTTP 503
+means the outcome could not be read. HTTP 404 means no record was found.
+Neither proves that cleanup did nothing. After a timeout or missing result,
+check history and rescan before considering another operation.
 
 ## Capabilities
 

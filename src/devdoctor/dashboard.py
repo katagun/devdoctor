@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections import Counter, defaultdict
 from collections.abc import Iterable
 from typing import Literal
 
@@ -51,6 +52,19 @@ def filter_disk_dashboard_summary(
         return summary
     entries = [entry for entry in summary.entries if entry.provider in providers]
     totals = [total for total in summary.provider_totals if total.provider in providers]
+    # Old caches only have the visible rows and the global count. Keep the exact
+    # count when selecting every provider, otherwise fall back to visible rows.
+    visible = Counter(entry.provider for entry in entries if entry.reclaimable_bytes is None)
+    unknown = (
+        summary.unknown_reclaimable_entries
+        if len(totals) == len(summary.provider_totals)
+        else sum(
+            total.unknown_reclaimable_entries
+            if total.unknown_reclaimable_entries is not None
+            else visible[total.provider]
+            for total in totals
+        )
+    )
     return DiskDashboardSummary(
         scanned_at=summary.scanned_at,
         hostname=summary.hostname,
@@ -62,7 +76,7 @@ def filter_disk_dashboard_summary(
         total_footprint_bytes=sum(total.footprint_bytes or 0 for total in totals),
         total_reclaimable_bytes=sum(total.reclaimable_bytes or 0 for total in totals),
         total_shared_bytes=sum(total.shared_bytes for total in totals),
-        unknown_reclaimable_entries=sum(entry.reclaimable_bytes is None for entry in entries),
+        unknown_reclaimable_entries=unknown,
     )
 
 
@@ -98,6 +112,7 @@ def disk_dashboard_summary_to_dict(summary: DiskDashboardSummary) -> dict[str, o
                 "footprint_bytes": total.footprint_bytes,
                 "reclaimable_bytes": total.reclaimable_bytes,
                 "shared_bytes": total.shared_bytes,
+                "unknown_reclaimable_entries": total.unknown_reclaimable_entries,
             }
             for total in summary.provider_totals
         ],
@@ -129,6 +144,7 @@ def disk_dashboard_summary_from_dict(payload: dict[str, object]) -> DiskDashboar
                 provider=str(row["provider"]),
                 bytes=_int_value(row["bytes"]),
                 count=_int_value(row["count"]),
+                unknown_reclaimable_entries=_optional_int(row.get("unknown_reclaimable_entries")),
                 footprint_bytes=_optional_int(row.get("footprint_bytes")),
                 reclaimable_bytes=_optional_int(row.get("reclaimable_bytes")),
                 shared_bytes=_int_value(row.get("shared_bytes", 0)),
@@ -156,39 +172,22 @@ def _entry_to_summary(entry: Entry) -> DiskDashboardEntry:
 
 
 def _provider_totals(entries: Iterable[Entry]) -> list[DiskDashboardProviderTotal]:
-    entries = list(entries)
-    totals: dict[str, DiskDashboardProviderTotal] = {}
+    groups: dict[str, list[Entry]] = defaultdict(list)
     for entry in entries:
-        current = totals.get(entry.provider)
-        if current is None:
-            totals[entry.provider] = DiskDashboardProviderTotal(
-                provider=entry.provider,
-                bytes=entry.display_bytes,
-                count=1,
-                footprint_bytes=entry.footprint_bytes,
-                reclaimable_bytes=entry.reclaimable_bytes,
-                shared_bytes=entry.shared_bytes,
-            )
-        else:
-            totals[entry.provider] = DiskDashboardProviderTotal(
-                provider=entry.provider,
-                bytes=current.bytes + entry.display_bytes,
-                count=current.count + 1,
-                footprint_bytes=(current.footprint_bytes or 0) + (entry.footprint_bytes or 0),
-                reclaimable_bytes=(current.reclaimable_bytes or 0) + (entry.reclaimable_bytes or 0),
-                shared_bytes=current.shared_bytes + entry.shared_bytes,
-            )
-    for provider, current in list(totals.items()):
-        provider_entries = [entry for entry in entries if entry.provider == provider]
-        totals[provider] = DiskDashboardProviderTotal(
-            provider=current.provider,
-            bytes=current.bytes,
-            count=current.count,
-            footprint_bytes=unique_footprint_bytes(provider_entries),
-            reclaimable_bytes=estimated_reclaimable_bytes(provider_entries),
-            shared_bytes=unique_shared_bytes(provider_entries),
+        groups[entry.provider].append(entry)
+    totals = [
+        DiskDashboardProviderTotal(
+            provider=provider,
+            bytes=sum(entry.display_bytes for entry in group),
+            count=len(group),
+            footprint_bytes=unique_footprint_bytes(group),
+            reclaimable_bytes=estimated_reclaimable_bytes(group),
+            shared_bytes=unique_shared_bytes(group),
+            unknown_reclaimable_entries=sum(entry.reclaimable_bytes is None for entry in group),
         )
-    return sorted(totals.values(), key=lambda total: total.bytes, reverse=True)
+        for provider, group in groups.items()
+    ]
+    return sorted(totals, key=lambda total: total.bytes, reverse=True)
 
 
 def _dict_rows(value: object) -> list[dict[str, object]]:
