@@ -62,9 +62,9 @@ def execute_memory_action(
             status="error",
             message="confirmation required",
         )
-    if action_id == "stop-docker" and target_id == "docker":
+    if kind == "stop_service" and action_id == "stop-docker" and target_id == "docker":
         return _stop_docker(shell, action_id=action_id)
-    if action_id == "stop-llm-runtime" and target_id == "llm":
+    if kind == "stop_service" and action_id == "stop-llm-runtime" and target_id == "llm":
         return _stop_llm_runtime(shell, action_id=action_id)
     # Older clients can replay an "Inspect" action that was typed as termination.
     if (

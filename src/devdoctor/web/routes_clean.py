@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import sqlite3
 from datetime import UTC, datetime
 from typing import Any
 
@@ -129,9 +130,13 @@ async def plan(body: PlanRequest, request: Request) -> Response:
     )
 
 
-@router.get("/jobs/{job_id}", response_model=models.ActiveJob | models.FinishedJob)
+@router.get(
+    "/jobs/{job_id}",
+    response_model=models.ActiveJob | models.FinishedJob,
+    responses={503: {"model": models.DetailError}},
+)
 async def status(job_id: str, request: Request) -> Response:
-    """Pending decision, running state, or the persisted terminal cleanup audit."""
+    """Pending decision, running state, or terminal outcome even if storage failed."""
     state = request.app.state
     runner = state.runner_registry.active()
     if runner is not None and runner.id == job_id:
@@ -147,7 +152,16 @@ async def status(job_id: str, request: Request) -> Response:
             None,
         )
 
-    audit = await asyncio.to_thread(lookup)
+    for recent_id, audit in state.recent_cleanups:
+        if recent_id == job_id:
+            if audit is None:
+                raise HTTPException(status_code=503, detail="Job ended without a usable audit")
+            break
+    else:
+        try:
+            audit = await asyncio.to_thread(lookup)
+        except (OSError, sqlite3.Error) as exc:
+            raise HTTPException(status_code=503, detail="Cleanup history unavailable") from exc
     if audit is None:
         raise HTTPException(status_code=404, detail="unknown cleanup job")
     return JSONResponse({"job_id": job_id, "state": "finished", "audit": audit})
@@ -242,6 +256,7 @@ async def start_job(body: CleanJobCreate, request: Request) -> Response:
         finally:
             if watchdog is not None:
                 watchdog.cancel()
+            request.app.state.recent_cleanups.appendleft((runner.id, runner.audit))
             registry_obj.release(runner)
 
     runner._task = asyncio.create_task(_execute())

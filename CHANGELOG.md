@@ -18,6 +18,16 @@ See [RELEASING.md](RELEASING.md) for the release process.
   with five tools for diagnosis, findings, provider details, task comparisons
   and capability discovery. See the [agent setup guide](docs/agents.md).
 
+### Fixed
+
+- Preserve cleanup results when history storage fails, invalidate stale
+  dashboards independently, and finish recording cancelled jobs. Web cleanup
+  also handles long command output without requiring line breaks.
+- Require the matching action kind before stopping a service. Record memory
+  command failures and timeouts so callers can check state before retrying.
+- Return live scans even when optional storage is unavailable. Filtered disk
+  summaries now count unknown reclaim estimates beyond the 64 displayed rows.
+
 ## [0.9.0] - 2026-12-13
 
 ### Added
