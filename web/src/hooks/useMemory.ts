@@ -87,6 +87,7 @@ export interface MemoryProviderTotal {
 }
 
 export interface MemoryReport {
+  unavailable_probes?: string[];
   scanned_at: string;
   hostname: string;
   platform: string;

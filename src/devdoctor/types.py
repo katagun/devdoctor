@@ -65,6 +65,24 @@ def _optional_size(raw: object) -> int | None:
 class DeletePathAction:
     path: Path
     recursive: bool = True
+    identity: tuple[int, int] | None = field(init=False, repr=False)
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "identity", self.current_identity())
+
+    def current_identity(self) -> tuple[int, int] | None:
+        # rm unlinks the final symlink but follows any redirected parents.
+        try:
+            info = self.path.lstat()
+        except FileNotFoundError:
+            return None
+        except (OSError, ValueError):
+            return (-1, -1)
+        return info.st_dev, info.st_ino
+
+    def changed(self) -> bool:
+        current = self.current_identity()
+        return current is not None and (current == (-1, -1) or current != self.identity)
 
 
 @dataclass(frozen=True)

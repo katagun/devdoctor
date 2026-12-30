@@ -119,6 +119,7 @@ devdoctor task-disk compare --from "$BASELINE" --details</code></pre>
 <p>Lists registered providers and whether each is available on this machine. See the <a href="providers.html">provider catalogue</a> for paths and cleanup actions.</p>
 
 <h2><code>review</code> — open recommendations in the local UI</h2>
+<p>For an exact review on v0.11.0 or later, include the matching <code>--provider</code> and <code>--review-id</code> from <code>devdoctor diagnose --json</code>. Repeat for multiple findings. Run diagnosis again if any finding changed. These IDs grant no approval.</p>
 <pre><code>devdoctor review --port 8731 --provider pip-cache --provider pnpm-store --open</code></pre>
 <p>Use the port printed by the running local UI. The command prints an expiring link containing only an opaque reference. Repeat <code>--provider</code> for up to six provider IDs. <code>--open</code> opens the link in the default browser. Execution is controlled by the usual prompts and final confirmation inside DevDoctor. See <a href="agents.html">Docs for agents</a>.</p>
 

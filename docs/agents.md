@@ -90,8 +90,15 @@ devdoctor review --port 8731 --provider pip-cache --provider pnpm-store
 ```
 
 Give the user the printed link, or add `--open` to open it on request.
-DevDoctor measures the suggested providers and previews up to two of the
-largest findings per provider. The link holds an opaque token and lasts up to
+For an exact recommendation, include the provider and the opaque
+`review_id` from the same diagnosis. With both CLI and server from v0.11.0
+or later, repeat `--review-id` for up to twelve findings. The HTTP equivalent
+is `review_ids` in `POST /api/clean/reviews`. A fresh scan must match every
+requested finding. On HTTP 409, diagnose again and ask the user to review
+the new findings. The IDs grant no approval.
+
+With provider IDs alone, DevDoctor previews up to two of the largest
+findings per provider. The link holds an opaque token and lasts up to
 15 minutes while that DevDoctor instance is running. If it expires or the
 findings change, create a fresh one. Start a stopped UI with
 `devdoctor serve --port 8731` and use the new instance's port.

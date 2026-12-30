@@ -9,9 +9,10 @@ from dataclasses import dataclass
 from typing import Literal
 
 from devdoctor.containment import is_reclaimable_worktree, path_is_inside
-from devdoctor.ports import Shell
+from devdoctor.ports import RealShell, Shell
 from devdoctor.providers._worktree_nesting import check_deletion_root
 from devdoctor.registry import provider_class
+from devdoctor.subprocess_stream import run_argv_streaming
 from devdoctor.types import (
     AsyncConfirm,
     AsyncPromptChoice,
@@ -426,7 +427,7 @@ def _iter_execute(
             )
             continue
         if is_reclaimable_worktree(entry) or any(
-            isinstance(a, DeletePathAction) and a.recursive for a in entry.actions
+            isinstance(a, DeletePathAction) for a in entry.actions
         ):
             # Git never re-checks integration, so re-classify right before removal (#110).
             refusal = yield VerifyRequired(entry)
@@ -486,6 +487,9 @@ def _removed_with(entry: Entry, real: dict[str, str], removed: dict[str, Entry])
     return next((owner for root, owner in removed.items() if path_is_inside(path, {root})), None)
 
 
+MAX_ERROR_CHARS = 4096
+
+
 def _run_actions(
     entry: Entry, skip_missing: bool = False
 ) -> Generator[CleanupEvent, object, tuple[str | None, bool, bool]]:
@@ -507,11 +511,17 @@ def _run_actions(
         ):
             already_gone = True
             continue
+        # Earlier actions and the nested repository walk can both take time.
+        if isinstance(action, DeletePathAction) and action.changed():
+            return "deletion target changed after verification", executed, already_gone
         executed = True
         result = yield ExecuteStep(entry=entry, action=action)
         assert isinstance(result, ShellResult)
         if result.returncode != 0:
             detail = (result.stderr or result.stdout or "").strip() or f"exit {result.returncode}"
+            # Bound each persisted error and the corresponding terminal payload.
+            if len(detail) > MAX_ERROR_CHARS:
+                detail = "[earlier output truncated]\n" + detail[-MAX_ERROR_CHARS:]
             message = _failure_message(entry, cleanup_action_argv(action) or (), detail)
             return message, executed, already_gone
     return None, executed, already_gone
@@ -527,6 +537,10 @@ def run_step(shell: Shell, argv: tuple[str, ...]) -> ShellResult:
     result, never an exception: entries before it have already been deleted and
     the run still owes a summary and an audit record."""
     try:
+        # Keep injected shells (including subclasses with custom run policies)
+        # in control of their commands. Only the built-in CLI uses this path.
+        if type(shell) is RealShell:
+            return asyncio.run(run_argv_streaming(argv, timeout=STEP_TIMEOUT_S))
         return shell.run(list(argv), check=False, timeout=STEP_TIMEOUT_S)
     except subprocess.TimeoutExpired:
         minutes = int(STEP_TIMEOUT_S // 60)
@@ -618,6 +632,10 @@ def _verify_entry(verify: Verify | None, entry: Entry) -> Refusal | None:
     if is_reclaimable_worktree(entry):
         return NO_VERIFIER if verify is None else verify(entry)
     for action in entry.actions:
+        if isinstance(action, DeletePathAction) and action.changed():
+            return Refusal(
+                RefusalKind.CHANGED, f"deletion target changed or unreadable: {action.path}"
+            )
         if not isinstance(action, DeletePathAction) or not action.recursive:
             continue
         check = check_deletion_root(action.path)

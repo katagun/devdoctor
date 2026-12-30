@@ -111,6 +111,7 @@ class MemoryProviderTotalInfo(BaseModel):
 
 
 class MemoryReportInfo(BaseModel):
+    unavailable_probes: list[str] = Field(default_factory=list)
     scanned_at: str
     hostname: str
     platform: str

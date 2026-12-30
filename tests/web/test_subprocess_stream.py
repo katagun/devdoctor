@@ -1,7 +1,7 @@
 import pytest
 
+from devdoctor.subprocess_stream import run_line_streaming
 from devdoctor.types import ShellResult
-from devdoctor.web.subprocess_stream import run_line_streaming
 
 
 @pytest.mark.asyncio
@@ -66,7 +66,7 @@ async def test_cancelling_the_run_stops_the_command():
         if not started.done():
             started.set_result(int(text))
 
-    from devdoctor.web.subprocess_stream import run_argv_streaming
+    from devdoctor.subprocess_stream import run_argv_streaming
 
     task = asyncio.create_task(
         run_argv_streaming((sys.executable, "-c", _PRINT_PID_THEN_SLEEP), on_chunk=on_chunk)
@@ -86,7 +86,7 @@ async def test_a_timeout_stops_the_command_and_reports_it():
     async def on_chunk(_stream: str, text: str) -> None:
         pids.append(int(text))
 
-    from devdoctor.web.subprocess_stream import run_argv_streaming
+    from devdoctor.subprocess_stream import run_argv_streaming
 
     result = await run_argv_streaming(
         (sys.executable, "-c", _PRINT_PID_THEN_SLEEP), on_chunk=on_chunk, timeout=1.0

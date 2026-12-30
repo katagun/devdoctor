@@ -421,12 +421,24 @@ def _free_bytes_sequence(monkeypatch, *values: int):
 
 
 @pytest.mark.asyncio
-async def test_done_reports_the_measured_free_space_and_whether_it_lagged(monkeypatch):
+async def test_done_reports_the_measured_free_space_and_whether_it_lagged(monkeypatch, tmp_path):
     """The web summary used to show only the estimate: 18 GB "reclaimed" while local
     snapshots held every block and free space did not move."""
     entry = _e("a", "1", 500_000_000, recipe=["rm -rf /1"])
     rep = _report(entry)
-    _free_bytes_sequence(monkeypatch, 10_000_000_000, 10_050_000_000)
+    from dataclasses import replace
+    from types import SimpleNamespace
+
+    from devdoctor import cleanup_audit
+
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    rep.entries[0] = replace(entry, path=cache)
+    monkeypatch.setattr(cleanup_audit, "free_bytes", lambda: None)
+    values = iter([10_000_000_000, 10_050_000_000])
+    monkeypatch.setattr(
+        cleanup_audit.shutil, "disk_usage", lambda _: SimpleNamespace(free=next(values))
+    )
 
     async def fake_run_line(_argv: tuple[str, ...]) -> ShellResult:
         return ShellResult(0, "", "")

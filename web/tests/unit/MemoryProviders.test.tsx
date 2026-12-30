@@ -38,6 +38,7 @@ mockApiFetch.mockImplementation((path: string) => {
     return Promise.resolve({
       scanned_at: "2026-05-07T12:00:00Z",
       hostname: "host",
+      unavailable_probes: ["ps"],
       platform: "darwin",
       system: {
         total_bytes: 1000,
@@ -108,6 +109,7 @@ describe("Memory providers page", () => {
 
     await waitFor(() => {
       expect(mockApiFetch).toHaveBeenCalledWith("/memory?provider=browsers");
+      expect(screen.getByText(/Partial memory report.*ps/)).toBeVisible();
     });
   });
 });

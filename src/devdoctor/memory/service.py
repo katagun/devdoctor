@@ -229,6 +229,7 @@ def _report_to_info(
     provider_ids: frozenset[str] | None = None,
 ) -> MemoryReportInfo:
     return MemoryReportInfo(
+        unavailable_probes=report.unavailable_probes,
         scanned_at=report.scanned_at.isoformat(),
         hostname=report.hostname,
         platform=report.platform,

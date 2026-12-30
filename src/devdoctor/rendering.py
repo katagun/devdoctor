@@ -603,6 +603,8 @@ class CleanupPresenter:
                 f"free space {_human_bytes(free_before)} → {_human_bytes(free_after)} "
                 f"({sign}{_human_bytes(abs(delta))}) · "
             )
+        elif ok:
+            tail = "free space change unavailable (requires one measurable filesystem) · "
         self._console.print(Text(f"{tail}recorded: devdoctor history"))
         if cleanup_audit.free_space_lagged(free_before, free_after, reclaimed):
             self._console.print(Text(_SNAPSHOT_HINT, style="yellow"))

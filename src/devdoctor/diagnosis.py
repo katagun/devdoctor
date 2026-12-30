@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import logging
 import os
 import re
@@ -13,7 +15,14 @@ from typing import Literal
 
 from devdoctor import discovery, registry
 from devdoctor.ports import Shell
-from devdoctor.types import CommandAction, DeletePathAction, Entry, Risk, ScanFilters
+from devdoctor.types import (
+    CommandAction,
+    DeletePathAction,
+    Entry,
+    Risk,
+    ScanFilters,
+    cleanup_action_to_dict,
+)
 
 Kind = Literal["review", "advice-only", "restricted"]
 KINDS: tuple[Kind, ...] = ("review", "advice-only", "restricted")
@@ -29,6 +38,24 @@ class Finding:
     volume: str
     footprint_bytes: int | None
     reclaimable_bytes: int | None
+    review_id: str | None
+
+
+def review_id(entry: Entry) -> str:
+    """An opaque selector for a fresh local scan, never an approval."""
+    state = [
+        entry.provider,
+        entry.id,
+        str(entry.path),
+        entry.risk,
+        entry.mtime,
+        entry.footprint_bytes,
+        entry.reclaimable_bytes,
+        entry.covers,
+        [cleanup_action_to_dict(a) for a in entry.cleanup_actions()],
+        [a.identity for a in entry.actions if isinstance(a, DeletePathAction)],
+    ]
+    return hashlib.sha256(json.dumps(state, sort_keys=True).encode()).hexdigest()
 
 
 def _volume(path: Path | None, device: int | None) -> str:
@@ -51,6 +78,9 @@ def _finding(entry: Entry, device: int | None, share_names: bool) -> Finding:
         _volume(entry.path, device),
         entry.footprint_bytes,
         entry.reclaimable_bytes if kind == "review" else None,
+        review_id(entry)
+        if kind == "review" and share_names and PROVIDER_ID.fullmatch(entry.provider)
+        else None,
     )
 
 

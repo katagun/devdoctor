@@ -47,7 +47,7 @@ export function ReviewStep({ recommendation }: { recommendation?: { partial: boo
                   <div className="text-text-muted mt-0.5 break-all">{e.path}</div>
                   {recommendation && (
                     <p className="text-text-dim mt-1">
-                      One of the largest findings in a provider the agent suggested.
+                      From a provider the agent suggested. Review this entry before selecting it.
                     </p>
                   )}
                 </div>

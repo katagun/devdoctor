@@ -65,6 +65,9 @@ def test_diagnose_matches_portable_projection(tmp_path, monkeypatch):
     data = json.loads(result.stdout)
     free = data["workspace_free_bytes"]
     assert free > 0
+    for finding in data["findings"]:
+        ref = finding.pop("review_id")
+        assert (ref is not None) == (finding["kind"] == "review")
     assert data == {"schema_version": 1, "workspace_free_bytes": free, **expected}
     assert data["status"] == "partial"
     assert data["unknown_reclaim_estimate_count"] == 4

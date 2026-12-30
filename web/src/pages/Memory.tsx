@@ -195,6 +195,11 @@ export default function Memory() {
       </header>
 
       <DomainToolTabs domain="memory" />
+      {data?.unavailable_probes?.length ? (
+        <p role="status" className="px-4 py-2 text-risk-reclaim">
+          Partial memory report. Unavailable tools include {data.unavailable_probes.join(", ")}.
+        </p>
+      ) : null}
 
       {tab === "live" && (
         <div className="px-4 py-3 border-b border-border bg-bg-elev-1">

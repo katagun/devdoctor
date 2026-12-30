@@ -4,6 +4,7 @@ import re
 import sys
 from pathlib import Path
 
+from devdoctor.memory.collectors import probe
 from devdoctor.memory.types import MemoryPressure, SystemMemory
 from devdoctor.ports import Shell
 
@@ -24,10 +25,12 @@ _CRITICAL_SWAP_RATIO = 0.25
 _WARN_SWAP_RATIO = 0.10
 
 
-def collect_system_memory(shell: Shell, platform: str | None = None) -> SystemMemory:
+def collect_system_memory(
+    shell: Shell, platform: str | None = None, *, unavailable: list[str] | None = None
+) -> SystemMemory:
     current = platform or sys.platform
     if current == "darwin":
-        return _collect_darwin(shell)
+        return _collect_darwin(shell, unavailable)
     if current.startswith("linux"):
         return _collect_linux()
     return SystemMemory(
@@ -40,17 +43,17 @@ def collect_system_memory(shell: Shell, platform: str | None = None) -> SystemMe
     )
 
 
-def _collect_darwin(shell: Shell) -> SystemMemory:
-    total = _collect_hw_memsize(shell)
-    vm_result = shell.run(["vm_stat"], check=False)
+def _collect_darwin(shell: Shell, unavailable: list[str] | None) -> SystemMemory:
+    total = _collect_hw_memsize(shell, unavailable)
+    vm_result = probe(shell, ["vm_stat"], unavailable)
     vm = parse_vm_stat(vm_result.stdout) if vm_result.returncode == 0 else {}
-    swap_result = shell.run(["sysctl", "vm.swapusage"], check=False)
+    swap_result = probe(shell, ["sysctl", "vm.swapusage"], unavailable)
     swap_used = parse_swapusage(swap_result.stdout) if swap_result.returncode == 0 else None
     return system_memory_from_vm_stat(total, vm, swap_used)
 
 
-def _collect_hw_memsize(shell: Shell) -> int:
-    result = shell.run(["sysctl", "-n", "hw.memsize"], check=False)
+def _collect_hw_memsize(shell: Shell, unavailable: list[str] | None = None) -> int:
+    result = probe(shell, ["sysctl", "-n", "hw.memsize"], unavailable)
     if result.returncode != 0:
         return 0
     raw = result.stdout.strip()
@@ -151,7 +154,7 @@ def system_memory_from_vm_stat(
         used_bytes=used,
         swap_used_bytes=swap_used_bytes,
         compressed_bytes=compressed,
-        pressure=classify_pressure(total_bytes, available, swap_used_bytes),
+        pressure=classify_pressure(total_bytes, available, swap_used_bytes) if vm else "unknown",
     )
 
 

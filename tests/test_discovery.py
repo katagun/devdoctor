@@ -661,8 +661,14 @@ def test_scanned_bundle_approval_skips_covered_snapshots():
     assert shell.calls == [("tmutil", "deletelocalsnapshots", "2026-09-01-000001")]
 
 
-def test_an_unfiltered_scan_says_how_much_of_the_volume_it_accounts_for():
-    p = _Stub(FakeShell(), "a", [_e("a", "1", 100), _e("a", "2", 300)])
+def test_an_unfiltered_scan_says_how_much_of_the_volume_it_accounts_for(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    rows = []
+    for name, size in [("1", 100), ("2", 300)]:
+        path = tmp_path / name
+        path.touch()
+        rows.append(dataclasses.replace(_e("a", name, size), path=path))
+    p = _Stub(FakeShell(), "a", rows)
     report = scan([p], ScanFilters(), datetime(2026, 4, 18, tzinfo=UTC))
     assert report.coverage is not None
     assert report.coverage.classified_bytes == 400

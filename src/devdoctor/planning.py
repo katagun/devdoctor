@@ -6,7 +6,7 @@ import hashlib
 import json
 
 from devdoctor.cleanup import ConfirmRequired, preview
-from devdoctor.types import CleanupOpts, Report, Risk, cleanup_action_to_dict
+from devdoctor.types import CleanupOpts, DeletePathAction, Report, Risk, cleanup_action_to_dict
 
 
 def plan_data(event: ConfirmRequired, *, yes_safe: bool) -> dict[str, object]:
@@ -32,7 +32,12 @@ def plan_data(event: ConfirmRequired, *, yes_safe: bool) -> dict[str, object]:
             row.entry.id for row in event.plan if not (yes_safe and row.entry.risk is Risk.SAFE)
         ],
     }
-    fingerprint = hashlib.sha256(json.dumps(proposal, sort_keys=True).encode()).hexdigest()
+    targets = [
+        a.identity for row in event.plan for a in row.actions if isinstance(a, DeletePathAction)
+    ]
+    fingerprint = hashlib.sha256(
+        json.dumps([proposal, targets], sort_keys=True).encode()
+    ).hexdigest()
     return {**proposal, "plan_id": fingerprint}
 
 

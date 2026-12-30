@@ -194,6 +194,9 @@ class FilesystemStorage:
     def append_audit_event(self, event: Mapping[str, object]) -> None:
         history_log.append_event(dict(event), path=self.audit_path())
 
+    def find_cleanup(self, job_id: str) -> dict[str, object] | None:
+        return history_log.find_cleanup(self.audit_path(), job_id)
+
     def read_audit_events(self, *, limit: int | None = None) -> list[dict[str, object]]:
         return history_log.read_events(path=self.audit_path(), limit=limit)
 

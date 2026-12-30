@@ -54,6 +54,7 @@ without writing a snapshot or running cleanup. Schema version 1 includes
 prioritizes the workspace volume, then the largest measured footprints.
 
 - `review` entries may have a reclaim estimate. A null estimate means unknown.
+  A non-null `review_id` identifies a finding for exact local review.
 - `advice-only` and `restricted` entries have no reclaim estimate.
 - `partial` indicates diagnostics, skipped paths or missing volume information.
   `unavailable` reports a failed scan. Check `status` even on a zero exit.
@@ -92,7 +93,8 @@ left out, because "old enough" has to be shown, not assumed. The table's `Age`
 column shows the same figure.
 
 Every unfiltered scan ends with a coverage line: how much of the used space on
-the volume holding your home directory the scan accounts for. A scan reports
+the volume holding your home directory the scan accounts for. Only entries
+with measured paths on that filesystem contribute to its coverage. A scan reports
 what its providers know about, which is rarely most of the disk, and the line
 says so instead of letting the total read as "that is all there is".
 `--coverage` goes further: it sizes the home directory outside every classified
@@ -171,9 +173,10 @@ devdoctor clean --execute --allow-dangerous  # include dangerous entries (explic
 
 During a run each entry prints one line: `✓` done, `✗` failed (with the
 command's error), `-` skipped (with reason), `·` advice-only. The summary
-gives estimated reclaimed vs. planned and the measured free-space change;
-on macOS it calls out APFS snapshots when the measured change lags the
-estimate. Covering entries (e.g. the Time Machine all-but-newest bundle)
+separates the estimate from the change in free space on the selected
+filesystem. Mixed or unidentifiable targets have no single comparable
+delta. Their readings are null and no snapshot warning is inferred. Other
+activity on the same filesystem can affect the readings. Covering entries (e.g. the Time Machine all-but-newest bundle)
 are prompted before the entries they cover: approving the bundle resolves
 the covered entries as skipped without further prompts.
 
@@ -272,6 +275,10 @@ Use the port printed by the running local UI. The command prints an
 expiring link containing only an opaque reference. Repeat `--provider` for
 up to six provider IDs. `--open` opens the link in the default browser. The
 usual prompts and final confirmation inside DevDoctor control execution.
+
+Use `--review-id` with the matching `--provider` for an exact recommendation
+on v0.11.0 or later. Pass the value from `devdoctor diagnose --json`. Repeat
+for multiple findings. If any finding changed, run diagnosis again.
 See [Docs for agents](agents.md#open-recommendations-in-devdoctor).
 
 ## `devdoctor serve` — local web UI

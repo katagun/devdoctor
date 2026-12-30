@@ -4,6 +4,7 @@ import re
 from collections.abc import Iterable, Sequence
 from pathlib import Path
 
+from devdoctor.memory.collectors import probe
 from devdoctor.memory.providers import consumer_kinds_for_provider_ids
 from devdoctor.memory.types import MemoryConsumer, MemoryConsumerKind
 from devdoctor.ports import Shell
@@ -63,10 +64,11 @@ _ELECTRON_PATTERN = _compile_markers(_ELECTRON_MARKERS)
 def collect_process_memory(
     shell: Shell,
     *,
+    unavailable: list[str] | None = None,
     limit: int = 40,
     provider_ids: Iterable[str] | None = None,
 ) -> list[MemoryConsumer]:
-    result = shell.run(_PS_ARGV, check=False)
+    result = probe(shell, _PS_ARGV, unavailable)
     if result.returncode != 0:
         return []
     return parse_ps_output(result.stdout, limit=limit, provider_ids=provider_ids)

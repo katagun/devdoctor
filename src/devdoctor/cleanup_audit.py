@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import shutil
 from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
 
 from devdoctor.cleanup import UNANSWERED_MESSAGE, PlannedEntry
-from devdoctor.types import CleanResult, Entry, estimated_reclaimable_bytes
+from devdoctor.types import CleanResult, DeletePathAction, Entry, estimated_reclaimable_bytes
 
 AUDIT_TYPE = "cleanup"
 
@@ -34,6 +35,56 @@ def free_bytes() -> int | None:
             path = path.parent
         return shutil.disk_usage(path).free
     except OSError:
+        return None
+
+
+@dataclass
+class Measurement:
+    """Compare the selected filesystem only. Never substitute home for an unknown target."""
+
+    anchor: Path | None = None
+    device: int | None = None
+    before: int | None = None
+
+    def start(self, plan: Sequence[PlannedEntry]) -> None:
+        if not plan:
+            self.before = free_bytes()
+            return
+        devices: dict[int, Path] = {}
+        try:
+            for row in plan:
+                for action in row.actions:
+                    target = action.path if isinstance(action, DeletePathAction) else row.entry.path
+                    if target is None or not target.is_absolute():
+                        return
+                    # Use the containing directory so a deleted path need not survive.
+                    parent = target.parent
+                    dev = parent.stat().st_dev
+                    # A command can follow symlinks. Only a typed removal is
+                    # known to unlink the final component in place.
+                    target_stat = (
+                        target.lstat() if isinstance(action, DeletePathAction) else target.stat()
+                    )
+                    if target_stat.st_dev != dev:
+                        return
+                    devices[dev] = parent
+            if len(devices) == 1:
+                self.device, self.anchor = devices.popitem()
+                self.before = self.finish()
+        except (OSError, ValueError):
+            return
+
+    def finish(self) -> int | None:
+        if self.anchor is None:
+            return free_bytes() if self.before is not None else None
+        try:
+            path = self.anchor
+            while not path.exists() and path.parent != path:
+                path = path.parent
+            if path.stat().st_dev == self.device:
+                return shutil.disk_usage(path).free
+        except OSError:
+            return None
         return None
 
 

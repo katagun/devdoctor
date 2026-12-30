@@ -7,6 +7,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from devdoctor.diagnosis import review_id
 from devdoctor.types import Entry, Report, Risk, cleanup_action_argv
 
 REVIEW_TTL_SECONDS = 15 * 60
@@ -57,21 +58,28 @@ class CleanupReviews:
         self._clock = clock
         self._reviews: dict[str, CleanupReview] = {}
 
-    def create(self, providers: tuple[str, ...], report: Report) -> str:
+    def create(
+        self, providers: tuple[str, ...], report: Report, review_ids: tuple[str, ...] = ()
+    ) -> str | None:
         now = self._clock()
         self._reviews = {
             token: review for token, review in self._reviews.items() if review.expires_at > now
         }
+        if review_ids:
+            requested = set(review_ids)
+            selected = [e for e in report.entries if _reviewable(e) and review_id(e) in requested]
+            if len(selected) != len(requested) or {e.provider for e in selected} != set(providers):
+                return None
+            report.entries = selected
+        else:
+            by_provider = report.by_provider()
+            report.entries = [
+                entry
+                for provider in providers
+                for entry in by_provider.get(provider, [])[:MAX_ENTRIES_PER_PROVIDER]
+            ]
         if len(self._reviews) == MAX_REVIEWS:
             del self._reviews[next(iter(self._reviews))]
-        # A provider recommendation names the largest findings, not every
-        # cache or worktree the provider happens to return.
-        by_provider = report.by_provider()
-        report.entries = [
-            entry
-            for provider in providers
-            for entry in by_provider.get(provider, [])[:MAX_ENTRIES_PER_PROVIDER]
-        ]
         token = secrets.token_urlsafe(24)
         self._reviews[token] = CleanupReview(providers, report, now + REVIEW_TTL_SECONDS)
         return token

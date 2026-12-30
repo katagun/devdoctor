@@ -13,6 +13,7 @@ from devdoctor import cleanup_audit, history_log
 from devdoctor.planning import plan_data
 from devdoctor.recovery import Job
 from devdoctor.storage.base import StorageBackend
+from devdoctor.subprocess_stream import OnChunk
 from devdoctor.types import (
     AsyncRunLine,
     Choice,
@@ -22,9 +23,9 @@ from devdoctor.types import (
     Report,
     ShellResult,
 )
-from devdoctor.web.subprocess_stream import OnChunk
 
 logger = logging.getLogger(__name__)
+EVENT_CAPACITY = 64
 POLL_DECISION_SECONDS = 15 * 60.0
 
 
@@ -65,7 +66,9 @@ class CleanupRunner:
     refresh_providers: Callable[[frozenset[str]], dict[str, Any]] | None = None
     polling: bool = False
     pending: dict[str, Any] | None = None
-    events: asyncio.Queue[dict[str, Any]] = field(default_factory=asyncio.Queue)
+    events: asyncio.Queue[dict[str, Any]] = field(
+        default_factory=lambda: asyncio.Queue(maxsize=EVENT_CAPACITY)
+    )
     # Set once a client opens the event stream: a job nobody listens to can never
     # be answered, so the route cancels one that stays unheard.
     subscribed: asyncio.Event = field(default_factory=asyncio.Event)
@@ -75,10 +78,15 @@ class CleanupRunner:
     audit: dict[str, Any] | None = field(default=None, init=False)
     _running: bool = False
     _cancelled: bool = False
+    _measurement: cleanup_audit.Measurement = field(default_factory=cleanup_audit.Measurement)
     _plan: tuple[cleanup_mod.PlannedEntry, ...] = ()
 
     async def _emit(self, event: dict[str, Any]) -> None:
         if not self.polling:
+            # Prompts serialize execution. Leave room for a pending decision and
+            # the final payload, which repeats every individual result.
+            if event["event"].startswith("execute_") and self.events.qsize() >= EVENT_CAPACITY - 2:
+                return
             await self.events.put(event)
 
     async def _decision[T](self, name: str, data: dict[str, Any], future: asyncio.Future[T]) -> T:
@@ -98,7 +106,7 @@ class CleanupRunner:
     async def run(self) -> list[CleanResult]:
         results: list[CleanResult] = []
         affected_providers: set[str] = set()
-        free_before = cleanup_audit.free_bytes()
+        self._measurement.start(())
         error = None
         try:
             await self._drive(results, affected_providers)
@@ -112,7 +120,7 @@ class CleanupRunner:
 
         # Finish the audit before announcing completion. Clients can refresh
         # history immediately, and a failed UI refresh cannot change the outcome.
-        free_after = cleanup_audit.free_bytes()
+        free_before, free_after = self._measurement.before, self._measurement.finish()
         await self._write_audit(
             results, outcome, error=error, free_before=free_before, free_after=free_after
         )
@@ -278,7 +286,11 @@ class CleanupRunner:
         data = plan_data(event, yes_safe=self.opts.yes_safe)
         data["summary"] = cleanup_mod._confirm_summary(event)
         data["requires_approval"] = []
-        return await self._decision("awaiting_confirm", data, fut)
+        confirmed = await self._decision("awaiting_confirm", data, fut)
+        if confirmed:
+            self._measurement = cleanup_audit.Measurement()
+            await asyncio.to_thread(self._measurement.start, event.plan)
+        return confirmed
 
     def _result_payloads(self, results: list[CleanResult]) -> list[dict[str, Any]]:
         unknown_ids = {entry.id for entry in self.report.entries if entry.reclaimable_bytes is None}

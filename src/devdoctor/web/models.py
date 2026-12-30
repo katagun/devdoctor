@@ -16,6 +16,9 @@ class RecipeResponse(BaseModel):
 
 
 class CleanupReviewCreate(BaseModel):
+    review_ids: list[Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]] = Field(
+        default_factory=list, max_length=12
+    )
     providers: list[Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9-]{0,63}$")]] = Field(
         min_length=1, max_length=6
     )
@@ -229,6 +232,7 @@ class ReportInfo(BaseModel):
 
 
 class ReviewToken(BaseModel):
+    review_ids: list[str] = Field(default_factory=list)
     token: str
 
 
