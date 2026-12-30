@@ -9,6 +9,20 @@ See [RELEASING.md](RELEASING.md) for the release process.
 
 ## [Unreleased]
 
+### Added
+
+- Pass a finding's `review_id` from diagnosis to `review --review-id` alongside
+  its provider to open an exact local preview. Changed findings need a new diagnosis.
+
+### Fixed
+
+- Recheck typed deletion targets against the approved filesystem identity.
+  Keep coverage and cleanup comparisons on the relevant filesystem.
+- Bound cleanup command output, prevent competing event subscribers and
+  find historical cleanup jobs without loading all records into memory.
+- Show partial memory reports when system tools fail and wait for desktop
+  backend exit during shutdown.
+
 ## [0.10.0] - 2026-12-30
 
 ### Added

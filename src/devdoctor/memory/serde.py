@@ -22,6 +22,7 @@ def report_to_dict(report: MemoryReport) -> dict[str, object]:
         "scanned_at": report.scanned_at.isoformat(),
         "hostname": report.hostname,
         "platform": report.platform,
+        "unavailable_probes": report.unavailable_probes,
         "system": system_to_dict(report.system),
         "consumers": [consumer_to_dict(c) for c in report.consumers],
     }
@@ -32,6 +33,7 @@ def report_from_dict(data: dict[str, Any]) -> MemoryReport:
         scanned_at=datetime.fromisoformat(str(data["scanned_at"])),
         hostname=str(data["hostname"]),
         platform=str(data["platform"]),
+        unavailable_probes=list(data.get("unavailable_probes", [])),
         system=system_from_dict(cast(dict[str, Any], data["system"])),
         consumers=[
             consumer_from_dict(cast(dict[str, Any], c))

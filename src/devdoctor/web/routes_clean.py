@@ -18,6 +18,7 @@ from devdoctor.planning import preview_data
 from devdoctor.ports import Shell
 from devdoctor.providers.git_worktrees import GitWorktreeProvider
 from devdoctor.storage.base import StorageBackend
+from devdoctor.subprocess_stream import OnChunk, run_argv_streaming
 from devdoctor.types import CleanupOpts, Report, ScanFilters, ShellResult
 from devdoctor.web import models
 from devdoctor.web.cleanup_reviews import CleanupReviews
@@ -31,7 +32,6 @@ from devdoctor.web.models import (
     PromptAnswer,
 )
 from devdoctor.web.runner_registry import JobInProgressError
-from devdoctor.web.subprocess_stream import OnChunk, run_argv_streaming
 
 router = APIRouter(prefix="/api/clean")
 
@@ -93,8 +93,15 @@ async def create_review(body: CleanupReviewCreate, request: Request) -> Response
     if report is None:
         return _review_error(400, "unknown_provider", "One or more provider IDs are invalid.")
     reviews: CleanupReviews = request.app.state.cleanup_reviews
-    token = reviews.create(names, report)
-    return JSONResponse(status_code=201, content={"token": token})
+    token = reviews.create(names, report, tuple(body.review_ids))
+    if token is None:
+        return _review_error(
+            409, "finding_changed", "Run diagnosis again. The requested findings changed."
+        )
+    return JSONResponse(
+        status_code=201,
+        content={"token": token, **({"review_ids": body.review_ids} if body.review_ids else {})},
+    )
 
 
 @router.get("/reviews/{token}", response_model=models.ReviewInfo)
@@ -150,14 +157,8 @@ async def status(job_id: str, request: Request) -> Response:
             raise HTTPException(
                 status_code=409, detail="Job owned by another process. Check there or poll again."
             )
-        return next(
-            (
-                row
-                for row in state.storage.read_audit_events(limit=None)
-                if row.get("type") == "cleanup" and row.get("job_id") == job_id
-            ),
-            None,
-        )
+        found: dict[str, Any] | None = state.storage.find_cleanup(job_id)
+        return found
 
     for recent_id, audit in state.recent_cleanups:
         if recent_id == job_id:
@@ -321,6 +322,8 @@ async def events(job_id: str, request: Request) -> EventSourceResponse:
 
     if runner.polling:
         raise HTTPException(status_code=409, detail="poll this job using its status endpoint")
+    if runner.subscribed.is_set():
+        raise HTTPException(status_code=409, detail="This job already has an event subscriber.")
     runner.subscribed.set()
 
     async def _stream() -> Any:
@@ -338,7 +341,7 @@ async def events(job_id: str, request: Request) -> EventSourceResponse:
             if not completed:
                 await runner.cancel()
 
-    return EventSourceResponse(_stream(), ping=10)
+    return EventSourceResponse(_stream(), ping=10, send_timeout=30)
 
 
 @router.post("/jobs/{job_id}/answer", status_code=204)

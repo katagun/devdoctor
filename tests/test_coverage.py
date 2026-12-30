@@ -30,6 +30,8 @@ def _entry(path: Path | None, footprint: int | None) -> Entry:
 
 
 def test_summarise_compares_what_is_classified_with_what_the_volume_uses(tmp_path):
+    (tmp_path / "a").touch()
+    (tmp_path / "b").touch()
     entries = [_entry(tmp_path / "a", 300), _entry(None, None), _entry(tmp_path / "b", 100)]
     result = summarise(entries, tmp_path, disk_usage=lambda _path: (10_000, 2_000, 8_000))
     assert result == Coverage(used_bytes=2_000, classified_bytes=400)

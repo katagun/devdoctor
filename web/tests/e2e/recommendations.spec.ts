@@ -20,7 +20,7 @@ test("opening and replaying a recommendation only opens the review", async ({ pa
   await page.goto(link);
   const review = page.getByRole("dialog", { name: "Cleanup review" });
   await expect(review.getByRole("heading", { name: "Review agent recommendations" })).toBeVisible();
-  await expect(review.getByText("One of the largest findings in a provider the agent suggested.")).toHaveCount(2);
+  await expect(review.getByText("From a provider the agent suggested. Review this entry before selecting it.")).toHaveCount(2);
   await expect(review.getByText("Advice only", { exact: true })).toBeVisible();
   await expect(review.getByText(/prune .* with its tool/)).toBeVisible();
   await expect(review.getByRole("switch")).toHaveCount(1);

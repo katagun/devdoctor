@@ -18,12 +18,14 @@ def scan_memory(
     provider_ids: Iterable[str] | None = None,
 ) -> MemoryReport:
     scanned_at = now or datetime.now(UTC)
+    unavailable: list[str] = []
     return MemoryReport(
         scanned_at=scanned_at,
         hostname=socket.gethostname(),
         platform=_platform(),
-        system=collect_system_memory(shell),
-        consumers=collect_process_memory(shell, provider_ids=provider_ids),
+        system=collect_system_memory(shell, unavailable=unavailable),
+        consumers=collect_process_memory(shell, provider_ids=provider_ids, unavailable=unavailable),
+        unavailable_probes=unavailable,
     )
 
 

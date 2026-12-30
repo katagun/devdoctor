@@ -57,7 +57,7 @@ def _reconcile(path: Path, storage: StorageBackend) -> bool:
                 {**result, "provider": row["provider"], "path": row["path"], "label": row["label"]}
             )
     storage.clear_disk_dashboard_summary()
-    missing = not any(row.get("job_id") == event["job_id"] for row in storage.read_audit_events())
+    missing = storage.find_cleanup(event["job_id"]) is None
     if missing:
         known = sum(row["freed_bytes"] for row in results)
         event.update(

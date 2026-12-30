@@ -101,6 +101,30 @@ def append_event(event: dict[str, Any], path: Path | None = None) -> None:
         f.write((line + "\n").encode())
 
 
+def find_cleanup(base: Path, job_id: str) -> dict[str, Any] | None:
+    """Hold only the last match in the newest rotation containing this job."""
+    for n in range(KEEP_ROTATIONS + 1):
+        path = _rotation_path(base, n)
+        found = None
+        if not path.is_file():
+            continue
+        with path.open("rb") as stream:
+            for line in stream:
+                try:
+                    row = json.loads(line)
+                except (ValueError, UnicodeError):
+                    continue
+                if (
+                    isinstance(row, dict)
+                    and row.get("type") == "cleanup"
+                    and row.get("job_id") == job_id
+                ):
+                    found = row
+        if found is not None:
+            return found
+    return None
+
+
 def read_events(path: Path | None = None, limit: int | None = None) -> list[dict[str, Any]]:
     """Read events newest-first across the live log and any rotations.
 

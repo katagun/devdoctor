@@ -47,10 +47,20 @@ def summarise(
     """
     usage = disk_usage or volume_usage
     try:
-        _total, used, _free = usage(_nearest_existing(home))
+        root = _nearest_existing(home)
+        _total, used, _free = usage(root)
+        device = root.stat().st_dev
     except OSError:
         return None
-    return Coverage(used_bytes=int(used), classified_bytes=unique_footprint_bytes(list(entries)))
+    local = []
+    for entry in entries:
+        paths = entry.coverage_paths or (entry.path,)
+        try:
+            if all(p is not None and p.is_absolute() and p.stat().st_dev == device for p in paths):
+                local.append(entry)
+        except (OSError, ValueError):
+            continue
+    return Coverage(used_bytes=int(used), classified_bytes=unique_footprint_bytes(local))
 
 
 _DF_TIMEOUT_S = 5.0

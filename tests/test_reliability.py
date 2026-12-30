@@ -17,10 +17,10 @@ from devdoctor.dashboard import (
     disk_dashboard_summary_to_dict,
     filter_disk_dashboard_summary,
 )
+from devdoctor.subprocess_stream import run_argv_streaming
 from devdoctor.types import CleanupOpts, DiskUsage, Entry, Report, Risk, ShellResult
 from devdoctor.web import models, routes_clean
 from devdoctor.web.cleanup_runner import CleanupRunner
-from devdoctor.web.subprocess_stream import run_argv_streaming
 from tests.test_agent_interfaces import client, invoke, wait_for
 from tests.test_cleanup import _e, _report
 from tests.test_cli import _two_caches
@@ -60,7 +60,7 @@ def test_poll_preserves_result_without_history(tmp_path, monkeypatch, backend, r
         assert done["audit"]["persisted"] is False
         models.FinishedJob.model_validate(done)
         assert store.read_audit_events() == []
-        monkeypatch.setattr(store, "read_audit_events", Mock(side_effect=_full(backend)))
+        monkeypatch.setattr(store, "find_cleanup", Mock(side_effect=_full(backend)))
         assert api.get(path).json() == done
         assert api.get("/api/clean/jobs/older").status_code == 503
         run.assert_awaited_once()

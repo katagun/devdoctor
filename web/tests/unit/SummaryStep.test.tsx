@@ -128,9 +128,10 @@ describe("SummaryStep", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
-  it("says nothing about free space when the server could not measure it", () => {
+  it("explains a missing measurement without showing a delta or blaming snapshots", () => {
     renderSummary({ freeBeforeBytes: null, freeAfterBytes: null, freeSpaceLagged: false });
-    expect(screen.queryByText(/free space/i)).toBeNull();
+    expect(screen.getByText(/Free space change unavailable/)).toHaveTextContent("one measurable filesystem");
+    expect(screen.queryByText(/→/)).toBeNull();
     expect(screen.queryByRole("alert")).toBeNull();
   });
 });

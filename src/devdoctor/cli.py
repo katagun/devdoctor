@@ -267,11 +267,12 @@ def _execute_cleanup(
 ) -> None:
     settings = load_app_settings()
     job = recovery.Job.start(fd, settings.data_dir, "cli", lambda: build_storage(settings))
-    free_before = cleanup_audit.free_bytes()
+    measurement = cleanup_audit.Measurement()
 
     def confirm(message: str) -> bool:
         if not yes_all and not presenter.confirm(message):
             return False
+        measurement.start(presenter.plan)
         job.checkpoint(presenter.plan)
         return True
 
@@ -312,7 +313,7 @@ def _execute_cleanup(
     except KeyboardInterrupt:
         # A run interrupted mid-flight still gets a summary line and an audit
         # record — silence here is exactly what spec issue #126 complains about.
-        free_after = cleanup_audit.free_bytes()
+        free_before, free_after = measurement.before, measurement.finish()
         presenter.summary(
             resolved,
             free_before=free_before,
@@ -332,7 +333,7 @@ def _execute_cleanup(
         if json_out:
             emit(audit)
         sys.exit(130)
-    free_after = cleanup_audit.free_bytes()
+    free_before, free_after = measurement.before, measurement.finish()
     reclaimed_bytes = cleanup_audit.estimated_reclaimed_bytes(report.entries, results)
     presenter.summary(
         results,
@@ -740,9 +741,21 @@ def build_cli(shell: Shell | None = None) -> click.Group:  # noqa: PLR0915
     @click.option(
         "--open", "open_browser", is_flag=True, help="Open the review in the default browser."
     )
-    def review(port: int, providers: tuple[str, ...], open_browser: bool, json_out: bool) -> None:
+    @click.option(
+        "--review-id",
+        "review_ids",
+        multiple=True,
+        help="Match an exact finding from diagnose --json. Repeat for multiple findings.",
+    )
+    def review(
+        port: int,
+        providers: tuple[str, ...],
+        review_ids: tuple[str, ...],
+        open_browser: bool,
+        json_out: bool,
+    ) -> None:
         """Print a local link to review cleanup recommendations."""
-        url = create_review_link(port, providers)
+        url = create_review_link(port, providers, review_ids)
         if json_out:
             emit({"url": url})
         else:

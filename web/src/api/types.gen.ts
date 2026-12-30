@@ -340,7 +340,7 @@ export interface paths {
         };
         /**
          * Status
-         * @description Pending decision, running state, or the persisted terminal cleanup audit.
+         * @description Pending decision, running state, or terminal outcome even if storage failed.
          */
         get: operations["status_api_clean_jobs__job_id__get"];
         put?: never;
@@ -715,6 +715,11 @@ export interface components {
         /** AuditInfo */
         AuditInfo: {
             /**
+             * Persisted
+             * @default true
+             */
+            persisted: boolean;
+            /**
              * Schema Version
              * @default 1
              */
@@ -875,6 +880,8 @@ export interface components {
         };
         /** CleanupReviewCreate */
         CleanupReviewCreate: {
+            /** Review Ids */
+            review_ids?: string[];
             /** Providers */
             providers: string[];
         };
@@ -1079,6 +1086,8 @@ export interface components {
              * @default 0
              */
             shared_bytes: number;
+            /** Unknown Reclaimable Entries */
+            unknown_reclaimable_entries?: number | null;
         };
         /** DiskDashboardSummaryInfo */
         DiskDashboardSummaryInfo: {
@@ -1133,6 +1142,11 @@ export interface components {
         };
         /** DoneInfo */
         DoneInfo: {
+            /**
+             * Persisted
+             * @default true
+             */
+            persisted: boolean;
             /** Results */
             results: components["schemas"]["ResultInfo"][];
             /** Estimated Reclaimed Bytes */
@@ -1508,6 +1522,8 @@ export interface components {
         };
         /** MemoryReportInfo */
         MemoryReportInfo: {
+            /** Unavailable Probes */
+            unavailable_probes?: string[];
             /** Scanned At */
             scanned_at: string;
             /** Hostname */
@@ -1949,6 +1965,8 @@ export interface components {
         };
         /** ReviewToken */
         ReviewToken: {
+            /** Review Ids */
+            review_ids?: string[];
             /** Token */
             token: string;
         };
@@ -3453,6 +3471,15 @@ export interface operations {
                     "application/json": components["schemas"]["DetailError"];
                 };
             };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DetailError"];
+                };
+            };
         };
     };
     start_job_api_clean_jobs_post: {
@@ -3515,6 +3542,15 @@ export interface operations {
             };
             /** @description Unprocessable Entity */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DetailError"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

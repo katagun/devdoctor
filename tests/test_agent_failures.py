@@ -16,12 +16,12 @@ import pytest
 from click.testing import CliRunner
 from starlette.requests import Request
 
-from devdoctor import cleanup, cli
+from devdoctor import cleanup, cli, subprocess_stream
 from devdoctor import task_disk as disk
 from devdoctor.memory import service
 from devdoctor.providers._git import GitResult
 from devdoctor.types import AdviceAction, CleanupOpts, CommandAction, ProviderTiming, ShellResult
-from devdoctor.web import cleanup_reviews, routes_clean, routes_scan, subprocess_stream
+from devdoctor.web import cleanup_reviews, routes_clean, routes_scan
 from devdoctor.web.cleanup_runner import CleanupRunner
 from devdoctor.web.runner_registry import RunnerRegistry
 from tests.conftest import FakeShell

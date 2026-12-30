@@ -321,6 +321,21 @@ class SQLiteStorage:
                 (str(payload["at"]), event_type, json.dumps(payload, sort_keys=True)),
             )
 
+    def find_cleanup(self, job_id: str) -> dict[str, object] | None:
+        with self._connect() as conn:
+            rows = conn.execute("""
+                SELECT payload_json FROM audit_events WHERE type='cleanup'
+                ORDER BY at DESC, id DESC
+            """)
+            for row in rows:
+                try:
+                    payload = json.loads(row["payload_json"])
+                except json.JSONDecodeError:
+                    continue
+                if isinstance(payload, dict) and payload.get("job_id") == job_id:
+                    return payload
+        return None
+
     def read_audit_events(self, *, limit: int | None = None) -> list[dict[str, object]]:
         params: list[object] = []
         limit_clause = ""

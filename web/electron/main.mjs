@@ -10,6 +10,7 @@ import {
   FULL_DISK_ACCESS_SETTINGS_URL,
   fullDiskAccessDialogOptions,
 } from "./full-disk-access.mjs";
+import { stopBackend } from "./backend-stop.mjs";
 import { backendPath } from "./backend-env.mjs";
 import { createWindowTracker } from "./window-tracker.mjs";
 
@@ -48,12 +49,15 @@ if (!gotLock) {
       setupLogging();
       installAppMenu();
       const port = await pickFreePort();
+      if (isQuitting) return;
       backend = startBackend(port);
       const url = `http://127.0.0.1:${port}`;
       await waitForHealth(`${url}/api/health`, START_TIMEOUT_MS);
+      if (isQuitting) return;
       windows.open(url);
       await maybeShowFirstRunFullDiskAccess();
     } catch (error) {
+      if (isQuitting) return;
       await dialog.showMessageBox({
         type: "error",
         title: "DevDoctor failed to start",
@@ -73,8 +77,20 @@ app.on("activate", () => {
   windows.activate();
 });
 
-app.on("before-quit", () => {
-  stopBackend();
+let stopping = false;
+app.on("before-quit", (event) => {
+  isQuitting = true;
+  if (backend || stopping) {
+    event.preventDefault();
+    if (stopping) return;
+    stopping = true;
+    void stopBackend(backend, BACKEND_STOP_TIMEOUT_MS).finally(() => {
+      backend = null;
+      stopping = false;
+      app.quit();
+    });
+    return;
+  }
   closeLogStream();
 });
 
@@ -149,24 +165,12 @@ function startBackend(port) {
     });
   });
   child.on("error", (error) => {
+    if (!child.pid) backend = null;
     backendExitedEarly = true;
     writeLog("electron", `Failed to start backend: ${error.message}\n`);
   });
 
   return child;
-}
-
-function stopBackend() {
-  isQuitting = true;
-  if (!backend || backend.killed) return;
-  const child = backend;
-  backend.kill("SIGTERM");
-  setTimeout(() => {
-    if (!child.killed && child.exitCode === null) {
-      child.kill("SIGKILL");
-    }
-  }, BACKEND_STOP_TIMEOUT_MS).unref();
-  backend = null;
 }
 
 function pickFreePort() {

@@ -43,6 +43,11 @@ export function SummaryStep() {
         <div className="text-text-dim mt-1">
           {completed} completed · {skipped} skipped · {failed} failed
         </div>
+        {freeDelta === null && completed > 0 && (
+          <div className="text-text-dim mt-1">
+            Free space change unavailable. A comparison requires one measurable filesystem.
+          </div>
+        )}
         {freeDelta !== null && (
           <div className="text-text-dim mt-1">
             Free space {humanBytes(state.freeBeforeBytes ?? 0)} →{" "}
