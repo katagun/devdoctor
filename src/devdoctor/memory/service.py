@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import sqlite3
+import subprocess
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime
@@ -27,7 +28,7 @@ from devdoctor.contracts import (
     MemoryWorkloadInfo,
     SystemMemoryInfo,
 )
-from devdoctor.memory.actions import execute_memory_action
+from devdoctor.memory.actions import MemoryActionResult, execute_memory_action
 from devdoctor.memory.advisor import advise
 from devdoctor.memory.discovery import scan_memory
 from devdoctor.memory.planner import plan_workload
@@ -80,12 +81,12 @@ def memory(
     suggestions = advise(report)
     if record:
         storage = context.storage
-        if _should_record_memory(storage, report, record_min_interval_ms):
-            try:
+        try:
+            if _should_record_memory(storage, report, record_min_interval_ms):
                 storage.write_memory_observation(report, suggestions)
                 storage.prune_memory_observations(keep=_MEMORY_OBSERVATION_RETENTION)
-            except OSError as exc:
-                logger.warning("memory: failed to persist observation: %s", exc)
+        except (OSError, sqlite3.Error) as exc:
+            logger.warning("memory: failed to persist observation: %s", exc)
     return _report_to_info(report, suggestions, provider_ids=provider_ids)
 
 
@@ -185,14 +186,22 @@ def memory_action(
     body: MemoryActionExecuteRequest,
     context: MemoryContext,
 ) -> MemoryActionExecuteResultInfo:
-    result = execute_memory_action(
-        context.shell,
-        action_id=body.id,
-        kind=body.kind,
-        target_id=body.target_id,
-        confirmed=body.confirmed,
-        expected_name=body.process_name,
-    )
+    try:
+        result = execute_memory_action(
+            context.shell,
+            action_id=body.id,
+            kind=body.kind,
+            target_id=body.target_id,
+            confirmed=body.confirmed,
+            expected_name=body.process_name,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        # A multi-command action may already have changed state.
+        result = MemoryActionResult(
+            action_id=body.id,
+            status="error",
+            message="Could not confirm the action outcome. Check current state before retrying.",
+        )
     if body.confirmed:
         try:
             context.storage.append_audit_event(

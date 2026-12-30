@@ -188,21 +188,21 @@ def _record_run(
         free_after=free_after,
     )
     event["schema_version"] = AUDIT_SCHEMA_VERSION
+    storage = None
     try:
         storage = build_storage(load_app_settings())
         storage.append_audit_event(event)
     except Exception:
+        event["persisted"] = False
         logging.getLogger(__name__).warning(
             "cleanup audit write failed; run not recorded", exc_info=True
         )
-    else:
-        if outcome == "interrupted" or any(r.status in {"ok", "error"} for r in results):
-            try:
-                storage.clear_disk_dashboard_summary()
-            except Exception:
-                logging.getLogger(__name__).warning(
-                    "failed to clear dashboard summary", exc_info=True
-                )
+    changed = outcome == "interrupted" or any(r.status in {"ok", "error"} for r in results)
+    if storage is not None and changed:
+        try:
+            storage.clear_disk_dashboard_summary()
+        except Exception:
+            logging.getLogger(__name__).warning("failed to clear dashboard summary", exc_info=True)
     return event
 
 

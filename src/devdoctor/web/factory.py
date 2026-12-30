@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+from collections import deque
 from collections.abc import Callable
 from importlib import resources
 from pathlib import Path
@@ -132,6 +133,8 @@ def create_app(
 
     # Single-slot registry for the active cleanup job.
     app.state.runner_registry = RunnerRegistry()
+    # Only terminal payloads, never the runner, its report or its event queue.
+    app.state.recent_cleanups = deque(maxlen=16)
     app.state.cleanup_reviews = CleanupReviews()
 
     # Progress of the scan running in this process, for /api/scan/progress.

@@ -5,6 +5,7 @@ import dataclasses
 import json
 import logging
 import re
+import sqlite3
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 from pathlib import Path
@@ -111,7 +112,7 @@ def scan(
                 return report
             try:
                 storage.write_disk_dashboard_summary(report)
-            except OSError as exc:
+            except (OSError, sqlite3.Error) as exc:
                 logger.warning("scan: failed to write dashboard summary: %s", exc)
             if snapshot:
                 _save_auto_snapshot(storage, report, snapshot_min_interval_ms)
@@ -205,7 +206,7 @@ def _save_auto_snapshot(
         if _should_write_auto_snapshot(storage, min_interval_ms):
             storage.write_disk_snapshot(dataclasses.replace(report, kind=SnapshotKind.AUTO))
             storage.prune_auto_disk_snapshots(keep=history.AUTO_SNAPSHOT_RETENTION)
-    except OSError as exc:
+    except (OSError, sqlite3.Error) as exc:
         # A full disk or a failed history lookup must not cost the caller its scan.
         logger.warning("scan: auto-snapshot write failed: %s", exc)
 

@@ -59,6 +59,8 @@ class CleanupRunner:
     _pending_prompts: dict[str, asyncio.Future[Choice]] = field(default_factory=dict)
     _pending_confirm: asyncio.Future[bool] | None = None
     _task: asyncio.Task[list[CleanResult]] | None = None
+    audit: dict[str, Any] | None = field(default=None, init=False)
+    _running: bool = False
     _cancelled: bool = False
     _plan: tuple[cleanup_mod.PlannedEntry, ...] = ()
 
@@ -82,82 +84,88 @@ class CleanupRunner:
 
     async def run(self) -> list[CleanResult]:
         results: list[CleanResult] = []
-        outcome: str = "ok"
         affected_providers: set[str] = set()
-        # Two readings of the volume, so the summary can say what the disk actually
-        # released: the estimate alone hid a snapshot holding every deleted block.
         free_before = cleanup_audit.free_bytes()
+        error = None
         try:
-            gen = cleanup_mod.iter_cleanup_events(self.report, self.opts)
-            try:
-                event = next(gen)
-                while True:
-                    if isinstance(event, cleanup_mod.PromptRequired):
-                        choice = await self._prompt_choice(event.entry)
-                        event = gen.send(choice)
-                    elif isinstance(event, cleanup_mod.ConfirmRequired):
-                        self._plan = event.plan
-                        confirmed = await self._confirm(event)
-                        event = gen.send(confirmed)
-                    elif isinstance(event, cleanup_mod.VerifyRequired):
-                        event = gen.send(await cleanup_mod.answer_verify(self.verify, event.entry))
-                    elif isinstance(event, cleanup_mod.ExecuteStep):
-                        affected_providers.add(event.entry.provider)
-                        result = await self._run_execute_step(
-                            event.entry,
-                            event.argv,
-                            event.line,
-                        )
-                        event = gen.send(result)
-                    else:  # EntryResolved is the final variant of CleanupEvent.
-                        results.append(event.result)
-                        event = next(gen)
-            except StopIteration:
-                pass
-            finally:
-                if affected_providers and self.invalidate_dashboard is not None:
-                    # Even an interrupted or failed command can change what a scan finds.
-                    try:
-                        await asyncio.to_thread(self.invalidate_dashboard)
-                    except Exception:
-                        logger.warning("cleanup: failed to clear dashboard summary", exc_info=True)
-            free_after = cleanup_audit.free_bytes()
-            await self._emit_done(results, free_before, free_after, affected_providers)
-            outcome = cleanup_audit.run_outcome(results)
+            await self._drive(results, affected_providers)
         except asyncio.CancelledError:
             outcome = "cancelled"
-            free_after = cleanup_audit.free_bytes()
-            await self._emit_done(
-                results, free_before, free_after, affected_providers, cancelled=True
-            )
-            self._write_audit(results, outcome, free_before=free_before, free_after=free_after)
-            raise
-        except Exception as exc:  # surface anything as an SSE job_error event
-            # Named 'job_error' (not 'error') to avoid colliding with the
-            # browser EventSource's built-in 'error' event for connection issues.
+        except Exception as exc:
             outcome = "error"
+            error = str(exc)
+        else:
+            outcome = cleanup_audit.run_outcome(results)
+
+        # Finish the audit before announcing completion. Clients can refresh
+        # history immediately, and a failed UI refresh cannot change the outcome.
+        free_after = cleanup_audit.free_bytes()
+        await self._write_audit(
+            results, outcome, error=error, free_before=free_before, free_after=free_after
+        )
+        if error is not None:
+            # EventSource reserves "error" for transport failures.
             await self._emit(
                 {
                     "event": "job_error",
                     "data": {
                         "code": "internal",
-                        "message": str(exc),
+                        "message": error,
                         **await self._provider_update(affected_providers, results),
                     },
                 }
             )
-            self._write_audit(
-                results,
-                outcome,
-                error=str(exc),
-                free_before=free_before,
-                free_after=cleanup_audit.free_bytes(),
+        else:
+            cancelled = outcome == "cancelled"
+            await self._emit_done(
+                results, free_before, free_after, affected_providers, cancelled=cancelled
             )
-            return results
-        self._write_audit(results, outcome, free_before=free_before, free_after=free_after)
+            if cancelled:
+                raise asyncio.CancelledError
         return results
 
-    def _write_audit(
+    async def _drive(self, results: list[CleanResult], affected_providers: set[str]) -> None:
+        """Keep partial results available to the caller on cancellation or failure."""
+        if self._cancelled:
+            raise asyncio.CancelledError
+        self._running = True
+        gen = cleanup_mod.iter_cleanup_events(self.report, self.opts)
+        try:
+            event = next(gen)
+            while True:
+                if isinstance(event, cleanup_mod.PromptRequired):
+                    choice = await self._prompt_choice(event.entry)
+                    event = gen.send(choice)
+                elif isinstance(event, cleanup_mod.ConfirmRequired):
+                    self._plan = event.plan
+                    confirmed = await self._confirm(event)
+                    event = gen.send(confirmed)
+                elif isinstance(event, cleanup_mod.VerifyRequired):
+                    event = gen.send(await cleanup_mod.answer_verify(self.verify, event.entry))
+                elif isinstance(event, cleanup_mod.ExecuteStep):
+                    affected_providers.add(event.entry.provider)
+                    result = await self._run_execute_step(
+                        event.entry,
+                        event.argv,
+                        event.line,
+                    )
+                    event = gen.send(result)
+                else:  # EntryResolved is the final variant of CleanupEvent.
+                    results.append(event.result)
+                    event = next(gen)
+        except StopIteration:
+            pass
+        finally:
+            # From here on a disconnect must not cancel the audit of a finished command.
+            self._running = False
+            if affected_providers and self.invalidate_dashboard is not None:
+                # Even an interrupted or failed command can change what a scan finds.
+                try:
+                    await asyncio.to_thread(self.invalidate_dashboard)
+                except Exception:
+                    logger.warning("cleanup: failed to clear dashboard summary", exc_info=True)
+
+    async def _write_audit(
         self,
         results: list[CleanResult],
         outcome: str,
@@ -179,11 +187,15 @@ class CleanupRunner:
                 free_before=free_before,
                 free_after=free_after,
             )
+            payload["schema_version"] = history_log.AUDIT_SCHEMA_VERSION
+            self.audit = payload
             if self.storage is not None:
-                self.storage.append_audit_event(payload)
+                await asyncio.to_thread(self.storage.append_audit_event, payload)
             else:
-                history_log.append_event(payload)
+                await asyncio.to_thread(history_log.append_event, payload)
         except Exception:
+            if self.audit is not None:
+                self.audit["persisted"] = False
             # Never let audit logging break the job outcome — but a silently
             # dropped AUDIT record is exactly the kind of failure that must not
             # vanish, so log it (with traceback) before swallowing.
@@ -268,7 +280,8 @@ class CleanupRunner:
     async def _provider_update(
         self, providers: set[str], results: list[CleanResult]
     ) -> dict[str, Any]:
-        if not providers or self.refresh_providers is None:
+        # Polling clients receive the audit only. A UI rescan would delay their outcome.
+        if self.polling or not providers or self.refresh_providers is None:
             return {}
         try:
             refresh = await asyncio.to_thread(self.refresh_providers, frozenset(providers))
@@ -288,6 +301,7 @@ class CleanupRunner:
         cancelled: bool = False,
     ) -> None:
         data = self._done_data(results, free_before, free_after)
+        data["persisted"] = self.audit is not None and self.audit.get("persisted", True)
         if cancelled:
             data["cancelled"] = True
         else:
@@ -343,8 +357,12 @@ class CleanupRunner:
         return False
 
     async def cancel(self) -> None:
+        # Cancelling an unstarted task bypasses run() and the route's finally,
+        # leaking the registry slot. Repeated requests must not interrupt teardown.
+        if self._cancelled:
+            return
         self._cancelled = True
-        if self._task is not None:
+        if self._task is not None and self._running:
             self._task.cancel()
         # Unblock any pending awaits with safe defaults so run() can unwind.
         for fut in self._pending_prompts.values():

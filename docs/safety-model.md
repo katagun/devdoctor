@@ -17,8 +17,10 @@ DevDoctor runs destructive commands, so safety is the design — not a flag.
 4. **No shell.** Cleanup actions are typed path deletions, argv command
    lists, or non-executable advice. Commands never pass through a shell;
    paths are quoted.
-5. **Everything is recorded.** Every run lands in the history log
-   (`devdoctor history`), shared by the CLI and the web UI.
+5. **Cleanup history.** The CLI and web UI share a history log
+   (`devdoctor history`). If a write fails, the cleanup result still matters.
+   A false `persisted` flag on a CLI result, job audit or web completion
+   event means the history write failed. Check current state before retrying.
 
 ## Numbers are honest about being estimates
 

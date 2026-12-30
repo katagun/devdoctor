@@ -81,4 +81,5 @@ def _provider_total_to_info(
         footprint_bytes=total.footprint_bytes,
         reclaimable_bytes=total.reclaimable_bytes,
         shared_bytes=total.shared_bytes,
+        unknown_reclaimable_entries=total.unknown_reclaimable_entries,
     )

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import codecs
 import shlex
 from collections.abc import Awaitable, Callable
 
@@ -17,7 +18,7 @@ async def run_line_streaming(
 ) -> ShellResult:
     """Execute a shell-quoted command line asynchronously.
 
-    Yields stdout/stderr lines as they arrive via `on_chunk(stream, text)`.
+    Yields stdout/stderr chunks as they arrive via `on_chunk(stream, text)`.
     Returns the aggregate ShellResult once the process exits. Does not raise
     on non-zero exit — returns the result for the caller to inspect.
 
@@ -55,13 +56,16 @@ async def run_argv_streaming(
 
     async def _pump(reader: asyncio.StreamReader, stream_name: str, sink: list[str]) -> None:
         assert reader is not None
+        # readline() raises on long lines. Preserve characters split across reads.
+        decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
         while True:
-            line_bytes = await reader.readline()
-            if not line_bytes:
+            data = await reader.read(65536)
+            text = decoder.decode(data, final=not data)
+            if text:
+                sink.append(text)
+                await on_chunk(stream_name, text)
+            if not data:
                 break
-            text = line_bytes.decode("utf-8", errors="replace")
-            sink.append(text)
-            await on_chunk(stream_name, text)
 
     timed_out = False
     try:
