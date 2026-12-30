@@ -55,6 +55,11 @@ devdoctor clean --entry-id &quot;$ID&quot; --json</code></pre>
 <p>On HTTP 409, check the current job or repeat the preview. When <code>state</code> is <code>finished</code>, inspect <code>audit</code> for outcomes and measured space changes. If <code>audit.persisted</code> is false, the history write failed. The JSON CLI reports the same flag as <code>persisted</code> on its cleanup result. Save the returned result and avoid repeating the operation.</p>
 <p>The server keeps the last 16 job outcomes in memory. After eviction or restart, only jobs recorded in the current store remain available. HTTP 503 means the outcome could not be read. HTTP 404 means no record was found. Neither proves that cleanup did nothing. After a timeout or missing result, check history and rescan before considering another operation.</p>
 
+<h2>Overlapping and interrupted cleanups</h2>
+<p>Use the server that started a job for decisions. A second server can report HTTP 409 while another process holds the cleanup lock. CLI execution exits with a structured error in JSON mode. Previews remain available.</p>
+<p>After a crash, check <code>devdoctor history --json</code> or poll the job ID. An <code>interrupted</code> audit may contain the approved plan and only some results. Treat missing results as unknown. A command may have finished before its result was recorded. DevDoctor never replays the plan. If an execution request discovers an interrupted job, it stops after recording that job. Rescan, preview and obtain fresh approval before another execution.</p>
+<p>Concurrent HTTP scans can share discovery. A request with <code>snapshot=true</code> can save one automatic snapshot even when another caller requested none. Each caller&#x27;s minimum interval applies separately. A scan overlapping cleanup can still return live findings, but cannot save them. Request another snapshot after cleanup if a manual snapshot returns HTTP 409.</p>
+
 <h2>Capabilities</h2>
 <ul>
 <li><code>devdoctor scan --json</code> — <b>read-only</b>. Safe unsupervised, on any schedule.</li>

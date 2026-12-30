@@ -5,6 +5,7 @@ import codecs
 import shlex
 from collections.abc import Awaitable, Callable
 
+from devdoctor.coordination import command_fds
 from devdoctor.types import ShellResult
 
 OnChunk = Callable[[str, str], Awaitable[None]]
@@ -42,6 +43,7 @@ async def run_argv_streaming(
     try:
         proc = await asyncio.create_subprocess_exec(
             *argv,
+            pass_fds=command_fds.get(),
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
             stdin=asyncio.subprocess.DEVNULL,

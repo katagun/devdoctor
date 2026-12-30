@@ -10,7 +10,7 @@ from typing import Any
 import click
 from pydantic_core import to_jsonable_python
 
-from devdoctor import __version__, diagnosis, operations
+from devdoctor import __version__, diagnosis, operations, recovery
 from devdoctor.config import load_app_settings
 from devdoctor.contracts import (
     AppSettingsPatch,
@@ -215,7 +215,10 @@ def disk_usage(json_out: bool) -> None:
 @click.option("--provider", multiple=True)
 def dashboard(json_out: bool, provider: tuple[str, ...]) -> None:
     """Show the cached disk summary, or null before the first full web scan."""
-    summary = build_storage().load_disk_dashboard_summary()
+    settings = load_app_settings()
+    storage = build_storage(settings)
+    busy = recovery.recover(settings.data_dir, storage)
+    summary = None if busy else storage.load_disk_dashboard_summary()
     names = frozenset(part for item in provider for part in item.split(",")) or None
     emit(None if summary is None else filter_disk_dashboard_summary(summary, names), json_out)
 

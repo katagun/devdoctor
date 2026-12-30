@@ -14,13 +14,21 @@ import click
 from rich.console import Console
 from rich.table import Table
 
-from devdoctor import cleanup_audit, discovery, duplicates, operations, registry
+from devdoctor import (
+    cleanup_audit,
+    coordination,
+    discovery,
+    duplicates,
+    operations,
+    recovery,
+    registry,
+)
 from devdoctor import coverage as coverage_mod
 from devdoctor import history as history_mod
 from devdoctor.agent_cli import COMMANDS, AgentGroup, capabilities, emit, json_flag
 from devdoctor.cleanup import UNANSWERED_MESSAGE, CleanupEvent, EntryResolved, build_script
 from devdoctor.cleanup import run as cleanup_run
-from devdoctor.config import load_app_settings
+from devdoctor.config import AppSettings, load_app_settings
 from devdoctor.history_log import AUDIT_SCHEMA_VERSION
 from devdoctor.logging_config import configure_logging
 from devdoctor.planning import preview_data
@@ -170,6 +178,8 @@ def _parse_providers(values: tuple[str, ...], known: list[Provider]) -> frozense
 
 
 def _record_run(
+    job: recovery.Job,
+    settings: AppSettings,
     report: Report,
     presenter: CleanupPresenter,
     results: list[CleanResult],
@@ -182,6 +192,7 @@ def _record_run(
         results,
         outcome or cleanup_audit.run_outcome(results),
         source="cli",
+        job_id=job.id,
         plan=presenter.plan,
         entries=report.entries,
         free_before=free_before,
@@ -190,7 +201,7 @@ def _record_run(
     event["schema_version"] = AUDIT_SCHEMA_VERSION
     storage = None
     try:
-        storage = build_storage(load_app_settings())
+        storage = build_storage(settings)
         storage.append_audit_event(event)
     except Exception:
         event["persisted"] = False
@@ -203,6 +214,7 @@ def _record_run(
             storage.clear_disk_dashboard_summary()
         except Exception:
             logging.getLogger(__name__).warning("failed to clear dashboard summary", exc_info=True)
+    job.finish()
     return event
 
 
@@ -239,6 +251,97 @@ def _clean_scan(
     if {e.id for e in report.entries} != set(ids):
         raise click.UsageError("Selected entries do not match the filters")
     return report
+
+
+def _execute_cleanup(
+    shell: Shell,
+    report: Report,
+    presenter: CleanupPresenter,
+    fd: int,
+    approvals: tuple[str, ...],
+    json_out: bool,
+    yes_all: bool,
+    yes_safe: bool,
+    allow_dangerous: bool,
+    providers: frozenset[str] | None,
+) -> None:
+    settings = load_app_settings()
+    job = recovery.Job.start(fd, settings.data_dir, "cli", lambda: build_storage(settings))
+    free_before = cleanup_audit.free_bytes()
+
+    def confirm(message: str) -> bool:
+        if not yes_all and not presenter.confirm(message):
+            return False
+        job.checkpoint(presenter.plan)
+        return True
+
+    # Kept outside the run so an interrupted one can still say what it deleted.
+    resolved: list[CleanResult] = []
+
+    approved = set(approvals)
+
+    def decide(entry: Entry) -> Choice:
+        if entry.id in approved:
+            return "y"
+        return "unanswered" if json_out else presenter.prompt_choice(entry)
+
+    def on_event(event: CleanupEvent) -> None:
+        if isinstance(event, EntryResolved):
+            resolved.append(event.result)
+            job.record(event.result)
+        presenter.on_event(event)
+
+    try:
+        with coordination.command(fd), presenter.executing():
+            results = cleanup_run(
+                report,
+                shell=shell,
+                prompt_choice=decide,
+                confirm=confirm,
+                opts=CleanupOpts(
+                    execute=True,
+                    yes_safe=yes_safe,
+                    allow_dangerous=allow_dangerous,
+                    providers=providers,
+                    skip_missing_paths=True,
+                ),
+                # Re-check each worktree immediately before removing it (#110).
+                verify=GitWorktreeProvider(shell).verify_removable,
+                on_event=on_event,
+            )
+    except KeyboardInterrupt:
+        # A run interrupted mid-flight still gets a summary line and an audit
+        # record — silence here is exactly what spec issue #126 complains about.
+        free_after = cleanup_audit.free_bytes()
+        presenter.summary(
+            resolved,
+            free_before=free_before,
+            free_after=free_after,
+            reclaimed_bytes=cleanup_audit.estimated_reclaimed_bytes(report.entries, resolved),
+        )
+        audit = _record_run(
+            job,
+            settings,
+            report,
+            presenter,
+            resolved,
+            free_before,
+            free_after,
+            outcome="interrupted",
+        )
+        if json_out:
+            emit(audit)
+        sys.exit(130)
+    free_after = cleanup_audit.free_bytes()
+    reclaimed_bytes = cleanup_audit.estimated_reclaimed_bytes(report.entries, results)
+    presenter.summary(
+        results,
+        free_before=free_before,
+        free_after=free_after,
+        reclaimed_bytes=reclaimed_bytes,
+    )
+    audit = _record_run(job, settings, report, presenter, results, free_before, free_after)
+    _finish_run(audit, results, json_out)
 
 
 def build_cli(shell: Shell | None = None) -> click.Group:  # noqa: PLR0915
@@ -469,6 +572,7 @@ def build_cli(shell: Shell | None = None) -> click.Group:  # noqa: PLR0915
             raise click.UsageError("JSON execution requires explicit final confirmation with --yes")
         if execute and not yes_all and not sys.stdin.isatty():
             raise click.ClickException("no terminal to confirm on; pass --yes to run unattended")
+        fd = ctx.with_resource(coordination.exclusive()) if execute else None
         console = Console(stderr=json_out, quiet=json_out)
         presenter = CleanupPresenter(console)
         with presenter.scanning():
@@ -499,78 +603,35 @@ def build_cli(shell: Shell | None = None) -> click.Group:  # noqa: PLR0915
             render_report_table(console, report)
             console.print("[dim]Preview only — re-run with --execute to perform cleanup.[/]")
             return
-        free_before = cleanup_audit.free_bytes()
-        # Kept outside the run so an interrupted one can still say what it deleted.
-        resolved: list[CleanResult] = []
-
-        approved = set(approvals)
-
-        def decide(entry: Entry) -> Choice:
-            if entry.id in approved:
-                return "y"
-            return "unanswered" if json_out else presenter.prompt_choice(entry)
-
-        def on_event(event: CleanupEvent) -> None:
-            if isinstance(event, EntryResolved):
-                resolved.append(event.result)
-            presenter.on_event(event)
-
-        try:
-            with presenter.executing():
-                results = cleanup_run(
-                    report,
-                    shell=ctx.obj["shell"],
-                    prompt_choice=decide,
-                    confirm=(lambda _message: True) if yes_all else presenter.confirm,
-                    opts=CleanupOpts(
-                        execute=True,
-                        yes_safe=yes_safe,
-                        allow_dangerous=allow_dangerous,
-                        providers=filters.providers,
-                        skip_missing_paths=True,
-                    ),
-                    # Re-check each worktree immediately before removing it (#110).
-                    verify=GitWorktreeProvider(ctx.obj["shell"]).verify_removable,
-                    on_event=on_event,
-                )
-        except KeyboardInterrupt:
-            # A run interrupted mid-flight still gets a summary line and an audit
-            # record — silence here is exactly what spec issue #126 complains about.
-            free_after = cleanup_audit.free_bytes()
-            presenter.summary(
-                resolved,
-                free_before=free_before,
-                free_after=free_after,
-                reclaimed_bytes=cleanup_audit.estimated_reclaimed_bytes(report.entries, resolved),
-            )
-            audit = _record_run(
-                report, presenter, resolved, free_before, free_after, outcome="interrupted"
-            )
-            if json_out:
-                emit(audit)
-            sys.exit(130)
-        free_after = cleanup_audit.free_bytes()
-        reclaimed_bytes = cleanup_audit.estimated_reclaimed_bytes(report.entries, results)
-        presenter.summary(
-            results,
-            free_before=free_before,
-            free_after=free_after,
-            reclaimed_bytes=reclaimed_bytes,
+        assert fd is not None
+        _execute_cleanup(
+            ctx.obj["shell"],
+            report,
+            presenter,
+            fd,
+            approvals,
+            json_out,
+            yes_all,
+            yes_safe,
+            allow_dangerous,
+            filters.providers,
         )
-        audit = _record_run(report, presenter, results, free_before, free_after)
-        _finish_run(audit, results, json_out)
 
     @cli.command()
     @json_flag
     @click.option("--note", default=None)
     @click.pass_context
     def snapshot(ctx: click.Context, note: str | None, json_out: bool) -> None:
+        epoch = coordination.generation()
         providers_list = registry.load_providers(ctx.obj["shell"])
         with spinner(Console(quiet=json_out), "Scanning..."):
             report = discovery.scan(providers_list, ScanFilters(), datetime.now(UTC))
         if note:
             report.note = note
-        target = build_storage(load_app_settings()).write_disk_snapshot(report)
+        with coordination.publishing(epoch) as current:
+            if not current:
+                raise click.ClickException("Cleanup overlapped this scan. Take a new snapshot.")
+            target = build_storage(load_app_settings()).write_disk_snapshot(report)
         if json_out:
             emit(target)
         else:
@@ -648,11 +709,10 @@ def build_cli(shell: Shell | None = None) -> click.Group:  # noqa: PLR0915
     def history(ctx: click.Context, ref: str | None, limit: int, json_out: bool) -> None:
         """Past cleanup runs: list them, or show one by number (1 = newest) or web job id."""
         del ctx
-        events = [
-            e
-            for e in build_storage(load_app_settings()).read_audit_events(limit=None)
-            if e.get("type") == "cleanup"
-        ]
+        settings = load_app_settings()
+        storage = build_storage(settings)
+        recovery.recover(settings.data_dir, storage)
+        events = [e for e in storage.read_audit_events(limit=None) if e.get("type") == "cleanup"]
         console = Console()
         if ref is None:
             shown = events[:limit]

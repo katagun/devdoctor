@@ -22,6 +22,28 @@ DevDoctor runs destructive commands, so safety is the design — not a flag.
    A false `persisted` flag on a CLI result, job audit or web completion
    event means the history write failed. Check current state before retrying.
 
+## Coordination and crash recovery
+
+On macOS and Linux the CLI and local servers share one disk cleanup lock
+under the same XDG data home. Keep that location consistent across clients.
+The lock covers selection, confirmation, execution and recording the result.
+Cleanup commands inherit it so a command that survives its parent can
+continue to exclude a second cleanup. The lock is advisory and only
+coordinates participating processes on the same machine.
+
+Before running commands, DevDoctor writes a private checkpoint in the
+configured data directory. It contains the job ID, approved actions and
+local paths. Keep that directory private. If the checkpoint cannot be
+written, cleanup stops. After a process exits unexpectedly, checking
+history, job status or the dashboard reconciles the checkpoint with the
+audit store. An existing terminal audit wins. Otherwise DevDoctor records
+an interrupted run with any complete results it can read and clears the
+cached dashboard. It never retries a command on recovery.
+
+Keep the same storage configuration when checking an interrupted job.
+Recovery covers process crashes. It cannot guarantee that an external
+command finished, or that a power loss preserved the most recent write.
+
 ## Numbers are honest about being estimates
 
 Disk figures distinguish **footprint** (allocated storage), **estimated

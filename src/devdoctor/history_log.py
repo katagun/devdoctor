@@ -3,13 +3,9 @@
 Records what was cleaned, when, and with what outcome so the Web UI can show
 a history timeline. One line per event; O(1) append, O(n) read.
 
-Atomicity note
-~~~~~~~~~~~~~~
-``append_event`` relies on POSIX append-mode writes being atomic for payloads
-up to ``PIPE_BUF`` (4 KB on macOS/Linux). Every event we emit is a flat JSON
-object well under that ceiling, so concurrent appends from separate processes
-interleave at line boundaries rather than corrupting each other mid-line.
-If event payloads ever grow beyond a few hundred bytes per field, revisit.
+Cleanup jobs hold the shared execution lock while appending their audit.
+A killed writer may leave a partial line. Readers skip invalid JSON and
+the next writer separates the fragment from its own record.
 
 Rotation
 ~~~~~~~~
@@ -97,10 +93,12 @@ def append_event(event: dict[str, Any], path: Path | None = None) -> None:
     payload.setdefault("at", datetime.now(UTC).isoformat())
     payload.setdefault("schema_version", AUDIT_SCHEMA_VERSION)
     line = json.dumps(payload, sort_keys=True)
-    # Open in append mode so concurrent writes don't clobber each other
-    # (see module docstring on PIPE_BUF atomicity).
-    with target.open("a", encoding="utf-8") as f:
-        f.write(line + "\n")
+    with target.open("a+b") as f:
+        # A previous process may have died halfway through a JSON record.
+        # Isolate that fragment so it cannot swallow the next recovery event.
+        if f.tell() and os.pread(f.fileno(), 1, f.tell() - 1) != b"\n":
+            line = "\n" + line
+        f.write((line + "\n").encode())
 
 
 def read_events(path: Path | None = None, limit: int | None = None) -> list[dict[str, Any]]:

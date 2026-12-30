@@ -908,6 +908,28 @@ DevDoctor runs destructive commands, so safety is the design — not a flag.
    A false `persisted` flag on a CLI result, job audit or web completion
    event means the history write failed. Check current state before retrying.
 
+## Coordination and crash recovery
+
+On macOS and Linux the CLI and local servers share one disk cleanup lock
+under the same XDG data home. Keep that location consistent across clients.
+The lock covers selection, confirmation, execution and recording the result.
+Cleanup commands inherit it so a command that survives its parent can
+continue to exclude a second cleanup. The lock is advisory and only
+coordinates participating processes on the same machine.
+
+Before running commands, DevDoctor writes a private checkpoint in the
+configured data directory. It contains the job ID, approved actions and
+local paths. Keep that directory private. If the checkpoint cannot be
+written, cleanup stops. After a process exits unexpectedly, checking
+history, job status or the dashboard reconciles the checkpoint with the
+audit store. An existing terminal audit wins. Otherwise DevDoctor records
+an interrupted run with any complete results it can read and clears the
+cached dashboard. It never retries a command on recovery.
+
+Keep the same storage configuration when checking an interrupted job.
+Recovery covers process crashes. It cannot guarantee that an external
+command finished, or that a power loss preserved the most recent write.
+
 ## Numbers are honest about being estimates
 
 Disk figures distinguish **footprint** (allocated storage), **estimated
@@ -1251,6 +1273,25 @@ restart, only jobs recorded in the current store remain available. HTTP 503
 means the outcome could not be read. HTTP 404 means no record was found.
 Neither proves that cleanup did nothing. After a timeout or missing result,
 check history and rescan before considering another operation.
+
+## Overlapping and interrupted cleanups
+
+Use the server that started a job for decisions. A second server can report
+HTTP 409 while another process holds the cleanup lock. CLI execution exits
+with a structured error in JSON mode. Previews remain available.
+
+After a crash, check `devdoctor history --json` or poll the job ID. An
+`interrupted` audit may contain the approved plan and only some results.
+Treat missing results as unknown. A command may have finished before its
+result was recorded. DevDoctor never replays the plan. If an execution
+request discovers an interrupted job, it stops after recording that job.
+Rescan, preview and obtain fresh approval before another execution.
+
+Concurrent HTTP scans can share discovery. A request with `snapshot=true`
+can save one automatic snapshot even when another caller requested none.
+Each caller's minimum interval applies separately. A scan overlapping
+cleanup can still return live findings, but cannot save them. Request
+another snapshot after cleanup if a manual snapshot returns HTTP 409.
 
 ## Capabilities
 

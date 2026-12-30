@@ -17,8 +17,14 @@ See [RELEASING.md](RELEASING.md) for the release process.
 - Install the optional `mcp` extra for an experimental read-only stdio server
   with five tools for diagnosis, findings, provider details, task comparisons
   and capability discovery. See the [agent setup guide](docs/agents.md).
+- Coordinate disk cleanup across the CLI and local servers. Recover
+  interrupted runs and known results in history without replaying commands.
 
 ### Fixed
+
+- Honor snapshot preferences independently when requests share a scan.
+  Prevent scans overlapping cleanup from repopulating the dashboard or
+  saving a stale snapshot.
 
 - Preserve cleanup results when history storage fails, invalidate stale
   dashboards independently, and finish recording cancelled jobs. Web cleanup

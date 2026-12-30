@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Query, Request
 
+from devdoctor import recovery
 from devdoctor.dashboard import filter_disk_dashboard_summary
 from devdoctor.storage.base import (
     DiskDashboardEntry,
@@ -26,6 +27,8 @@ def disk_dashboard_summary(
     provider: str | None = Query(default=None),
 ) -> DiskDashboardSummaryInfo | None:
     storage: StorageBackend = request.app.state.storage
+    if recovery.recover(request.app.state.app_settings.data_dir, storage):
+        return None
     summary = storage.load_disk_dashboard_summary()
     if summary is None:
         return None

@@ -6,6 +6,7 @@ import subprocess
 from collections.abc import Mapping
 from typing import Protocol
 
+from devdoctor.coordination import command_fds
 from devdoctor.types import ShellResult
 
 
@@ -43,6 +44,7 @@ class RealShell:
         proc = subprocess.run(
             argv,
             capture_output=True,
+            pass_fds=command_fds.get(),
             check=check,
             timeout=timeout,
             stdin=subprocess.DEVNULL,
