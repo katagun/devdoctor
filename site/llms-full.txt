@@ -471,7 +471,7 @@ machine: the server binds loopback and serves the SPA plus a JSON API.
 
 ```bash
 # Install the GitHub release wheel with the web extra
-uv tool install 'devdoctor[web] @ https://github.com/katagun/devdoctor/releases/download/v0.9.0/devdoctor-0.9.0-py3-none-any.whl'
+uv tool install 'devdoctor[web] @ https://github.com/katagun/devdoctor/releases/download/v0.10.0/devdoctor-0.10.0-py3-none-any.whl'
 
 # Launch (opens a browser tab at a random free port)
 devdoctor serve
@@ -1131,23 +1131,25 @@ Claude Code 2.1.133 did not load this user skill with `--bare`.
 Run `devdoctor diagnose --json` from the affected workspace for the same
 compact report without locating a skill script. See the
 [CLI reference](cli-reference.md#devdoctor-diagnose--compact-disk-report).
-This command and the experimental MCP server are available from this
-checkout. The v0.9.0 release still needs the bundled skill script.
+The command is included in v0.10.0 and later. For older releases, use the
+bundled skill script.
 
-To try the local stdio server, install the optional extra from the checkout.
+To try the experimental local stdio server, install the optional `mcp`
+extra. This example includes the web UI as well.
 
 ```sh
-uv sync --frozen --extra mcp
+uv tool install 'devdoctor[web,mcp] @ https://github.com/katagun/devdoctor/releases/download/v0.10.0/devdoctor-0.10.0-py3-none-any.whl'
+command -v devdoctor-mcp
 ```
 
-Register the absolute path to the installed executable in your client. For
-clients that accept `mcpServers`, replace the example checkout path below.
+Register the absolute path printed by `command -v` in your client. For
+clients that accept `mcpServers`, replace the example path below.
 
 ```json
 {
   "mcpServers": {
     "devdoctor": {
-      "command": "/path/to/devdoctor/.venv/bin/devdoctor-mcp"
+      "command": "/absolute/path/to/devdoctor-mcp"
     }
   }
 }

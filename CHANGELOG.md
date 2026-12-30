@@ -9,6 +9,8 @@ See [RELEASING.md](RELEASING.md) for the release process.
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-30
+
 ### Added
 
 - Run `devdoctor diagnose --json` for a compact disk report with free space,
@@ -25,7 +27,6 @@ See [RELEASING.md](RELEASING.md) for the release process.
 - Honor snapshot preferences independently when requests share a scan.
   Prevent scans overlapping cleanup from repopulating the dashboard or
   saving a stale snapshot.
-
 - Preserve cleanup results when history storage fails, invalidate stale
   dashboards independently, and finish recording cancelled jobs. Web cleanup
   also handles long command output without requiring line breaks.
@@ -33,6 +34,8 @@ See [RELEASING.md](RELEASING.md) for the release process.
   command failures and timeouts so callers can check state before retrying.
 - Return live scans even when optional storage is unavailable. Filtered disk
   summaries now count unknown reclaim estimates beyond the 64 displayed rows.
+- Remove the circular import between the CLI and web server while preserving
+  the standalone web entry point and API schema.
 
 ## [0.9.0] - 2026-12-13
 
@@ -708,7 +711,8 @@ offering cleanup.
 - **Supply-chain hardening** — third-party GitHub Actions are pinned to commit
   SHAs, and CodeQL plus Dependabot keep code and dependencies under watch.
 
-[Unreleased]: https://github.com/katagun/devdoctor/compare/v0.9.0...HEAD
+[Unreleased]: https://github.com/katagun/devdoctor/compare/v0.10.0...HEAD
+[0.10.0]: https://github.com/katagun/devdoctor/releases/tag/v0.10.0
 [0.9.0]: https://github.com/katagun/devdoctor/releases/tag/v0.9.0
 [0.8.0]: https://github.com/katagun/devdoctor/releases/tag/v0.8.0
 [0.7.1]: https://github.com/katagun/devdoctor/releases/tag/v0.7.1

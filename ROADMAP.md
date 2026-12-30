@@ -7,6 +7,16 @@ The backlog lives in [GitHub Issues](https://github.com/katagun/devdoctor/issues
 
 ## Recently shipped
 
+- **Cleanup recovery** — disk cleanup runs one job at a time across local
+  processes. History shows interrupted jobs and their known results. Scans
+  that overlap cleanup no longer save stale snapshots.
+  ([#253](https://github.com/katagun/devdoctor/pull/253),
+  [#257](https://github.com/katagun/devdoctor/pull/257))
+
+- **Agent diagnosis** — run `devdoctor diagnose --json` for a compact disk
+  report or install the optional experimental MCP server for five read-only
+  tools. ([#246](https://github.com/katagun/devdoctor/pull/246))
+
 - **Automation** — discover commands with `devdoctor capabilities --json`
   and inspect the local API at `/openapi.json`. [The agent guide](docs/agents.md)
   covers cleanup previews, explicit approvals and job results.
