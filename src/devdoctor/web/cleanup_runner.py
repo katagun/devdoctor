@@ -5,11 +5,13 @@ import logging
 import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
+from functools import partial
 from typing import Any
 
 from devdoctor import cleanup as cleanup_mod
 from devdoctor import cleanup_audit, history_log
 from devdoctor.planning import plan_data
+from devdoctor.recovery import Job
 from devdoctor.storage.base import StorageBackend
 from devdoctor.types import (
     AsyncRunLine,
@@ -24,6 +26,16 @@ from devdoctor.web.subprocess_stream import OnChunk
 
 logger = logging.getLogger(__name__)
 POLL_DECISION_SECONDS = 15 * 60.0
+
+
+async def journal_io[T](operation: Callable[[], T]) -> T:
+    """Never release the lease while a cancelled caller's worker is still writing."""
+    task = asyncio.create_task(asyncio.to_thread(operation))
+    try:
+        return await asyncio.shield(task)
+    except asyncio.CancelledError:
+        await task
+        raise
 
 
 @dataclass
@@ -48,6 +60,7 @@ class CleanupRunner:
     verify: cleanup_mod.Verify | None = None
     id: str = field(default_factory=lambda: uuid.uuid4().hex)
     storage: StorageBackend | None = None
+    job: Job | None = None
     invalidate_dashboard: Callable[[], None] | None = None
     refresh_providers: Callable[[frozenset[str]], dict[str, Any]] | None = None
     polling: bool = False
@@ -139,6 +152,8 @@ class CleanupRunner:
                 elif isinstance(event, cleanup_mod.ConfirmRequired):
                     self._plan = event.plan
                     confirmed = await self._confirm(event)
+                    if confirmed and self.job is not None:
+                        await journal_io(partial(self.job.checkpoint, event.plan))
                     event = gen.send(confirmed)
                 elif isinstance(event, cleanup_mod.VerifyRequired):
                     event = gen.send(await cleanup_mod.answer_verify(self.verify, event.entry))
@@ -152,18 +167,24 @@ class CleanupRunner:
                     event = gen.send(result)
                 else:  # EntryResolved is the final variant of CleanupEvent.
                     results.append(event.result)
+                    if self.job is not None:
+                        await journal_io(partial(self.job.record, event.result))
                     event = next(gen)
         except StopIteration:
             pass
         finally:
             # From here on a disconnect must not cancel the audit of a finished command.
             self._running = False
-            if affected_providers and self.invalidate_dashboard is not None:
-                # Even an interrupted or failed command can change what a scan finds.
-                try:
-                    await asyncio.to_thread(self.invalidate_dashboard)
-                except Exception:
-                    logger.warning("cleanup: failed to clear dashboard summary", exc_info=True)
+            if affected_providers:
+                await self._invalidate()
+
+    async def _invalidate(self) -> None:
+        # Even an interrupted or failed command can change what a scan finds.
+        if self.invalidate_dashboard is not None:
+            try:
+                await asyncio.to_thread(self.invalidate_dashboard)
+            except Exception:
+                logger.warning("cleanup: failed to clear dashboard summary", exc_info=True)
 
     async def _write_audit(
         self,

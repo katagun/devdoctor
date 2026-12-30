@@ -3,22 +3,25 @@ from __future__ import annotations
 import asyncio
 import json
 import sqlite3
+from contextlib import ExitStack
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
 from sse_starlette.sse import EventSourceResponse
 from starlette.responses import JSONResponse, Response
 
-from devdoctor import discovery, registry
+from devdoctor import coordination, discovery, recovery, registry
 from devdoctor.operations import UnknownEntries, scan_selection
 from devdoctor.planning import preview_data
 from devdoctor.ports import Shell
 from devdoctor.providers.git_worktrees import GitWorktreeProvider
+from devdoctor.storage.base import StorageBackend
 from devdoctor.types import CleanupOpts, Report, ScanFilters, ShellResult
 from devdoctor.web import models
 from devdoctor.web.cleanup_reviews import CleanupReviews
-from devdoctor.web.cleanup_runner import CleanupRunner
+from devdoctor.web.cleanup_runner import CleanupRunner, journal_io
 from devdoctor.web.disk_dashboard_cache import DiskDashboardCache
 from devdoctor.web.models import (
     CleanJobCreate,
@@ -143,6 +146,10 @@ async def status(job_id: str, request: Request) -> Response:
         return JSONResponse({"job_id": job_id, "state": "active", "pending": runner.pending})
 
     def lookup() -> dict[str, Any] | None:
+        if recovery.recover(state.app_settings.data_dir, state.storage) == job_id:
+            raise HTTPException(
+                status_code=409, detail="Job owned by another process. Check there or poll again."
+            )
         return next(
             (
                 row
@@ -160,14 +167,34 @@ async def status(job_id: str, request: Request) -> Response:
     else:
         try:
             audit = await asyncio.to_thread(lookup)
-        except (OSError, sqlite3.Error) as exc:
+        except (OSError, sqlite3.Error, ValueError) as exc:
             raise HTTPException(status_code=503, detail="Cleanup history unavailable") from exc
     if audit is None:
         raise HTTPException(status_code=404, detail="unknown cleanup job")
     return JSONResponse({"job_id": job_id, "state": "finished", "audit": audit})
 
 
-@router.post("/jobs", response_model=models.CleanJobCreated)
+async def _prepare_job(fd: int, directory: Path, storage: StorageBackend) -> recovery.Job:
+    try:
+        return await journal_io(lambda: recovery.Job.start(fd, directory, "web", lambda: storage))
+    except recovery.InterruptedCleanup as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except (OSError, sqlite3.Error, ValueError) as exc:
+        raise HTTPException(status_code=503, detail="Cleanup recovery storage unavailable") from exc
+
+
+def _reserve(admission: ExitStack) -> int:
+    try:
+        return admission.enter_context(coordination.exclusive())
+    except coordination.Busy:
+        raise
+    except OSError as exc:
+        raise HTTPException(status_code=503, detail="Cleanup lock unavailable") from exc
+
+
+@router.post(
+    "/jobs", response_model=models.CleanJobCreated, responses={503: {"model": models.DetailError}}
+)
 async def start_job(body: CleanJobCreate, request: Request) -> Response:
     registry_obj = request.app.state.runner_registry
     dashboard_cache: DiskDashboardCache = request.app.state.disk_dashboard_cache
@@ -185,16 +212,21 @@ async def start_job(body: CleanJobCreate, request: Request) -> Response:
             )
 
     async def run_line_with_chunks(argv: tuple[str, ...], on_chunk: OnChunk) -> ShellResult:
-        return await run_argv_streaming(argv, on_chunk=on_chunk, timeout=STEP_TIMEOUT_S)
+        with coordination.command(fd):
+            return await run_argv_streaming(argv, on_chunk=on_chunk, timeout=STEP_TIMEOUT_S)
+
+    storage = request.app.state.storage
+    directory = request.app.state.app_settings.data_dir
 
     def invalidate_dashboard() -> None:
-        dashboard_cache.invalidate(request.app.state.storage)
+        dashboard_cache.invalidate(storage)
 
     try:
         # Held from before the re-scan until the runner fills the slot, so a second
         # start (a repeated click on execute) is refused at once, not after a re-scan
         # of its own.
-        with registry_obj.claim():
+        with registry_obj.claim(), ExitStack() as admission:
+            fd = _reserve(admission)
             # Off the event loop: there the scan would stall every other request, this
             # job's own event stream included, until it finished.
             report = await asyncio.to_thread(
@@ -210,9 +242,12 @@ async def start_job(body: CleanJobCreate, request: Request) -> Response:
                     raise HTTPException(
                         status_code=409, detail="Cleanup plan changed. Preview again."
                     )
+            job = await _prepare_job(fd, directory, storage)
             runner = registry_obj.create(
                 lambda: CleanupRunner(
                     report=report,
+                    id=job.id,
+                    job=job,
                     polling=body.transport == "poll",
                     opts=CleanupOpts(
                         execute=True,
@@ -223,16 +258,17 @@ async def start_job(body: CleanJobCreate, request: Request) -> Response:
                     stream_command=run_line_with_chunks,
                     # Re-check each worktree immediately before removing it (#110).
                     verify=GitWorktreeProvider(request.app.state.shell).verify_removable,
-                    storage=request.app.state.storage,
+                    storage=storage,
                     invalidate_dashboard=invalidate_dashboard,
                     refresh_providers=lambda names: _refresh_providers(
                         request.app.state.shell, names
                     ),
                 )
             )
+            lease = admission.pop_all()
     except UnknownEntries as exc:
         return _unknown(exc)
-    except JobInProgressError:
+    except (JobInProgressError, coordination.Busy):
         return JSONResponse(
             status_code=409,
             content={
@@ -257,6 +293,9 @@ async def start_job(body: CleanJobCreate, request: Request) -> Response:
             if watchdog is not None:
                 watchdog.cancel()
             request.app.state.recent_cleanups.appendleft((runner.id, runner.audit))
+            if runner.audit is not None:
+                job.finish()
+            lease.close()
             registry_obj.release(runner)
 
     runner._task = asyncio.create_task(_execute())

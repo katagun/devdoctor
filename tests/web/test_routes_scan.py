@@ -373,8 +373,60 @@ def test_scan_route_reports_progress_to_the_hub(tmp_path, monkeypatch) -> None:
     assert snap.done == snap.total == len(resp.json()["per_provider"])
 
 
-@pytest.mark.parametrize("second_path", ["/api/scan", "/api/disk/coverage"])
-async def test_concurrent_requests_share_unfiltered_discovery(tmp_path, monkeypatch, second_path):
+def _count_scan_writes(app, monkeypatch, snapshots):
+    storage_type = type(app.state.storage)
+    real_write = storage_type.write_disk_dashboard_summary
+    save = storage_type.write_disk_snapshot
+    saved = []
+
+    def counting_save(self, report):
+        saved.append(report)
+        return save(self, report)
+
+    if snapshots == 2:
+        # One caller is inside its retention interval, the other requests a fresh snapshot.
+        from datetime import UTC, datetime
+
+        from devdoctor.types import Report
+
+        app.state.storage.write_disk_snapshot(
+            Report([], datetime.now(UTC), "test", "linux", kind=SnapshotKind.AUTO)
+        )
+    monkeypatch.setattr(storage_type, "write_disk_snapshot", counting_save)
+    writes: list[object] = []
+
+    def counting_write(self, report):
+        writes.append(report)
+        return real_write(self, report)
+
+    monkeypatch.setattr(storage_type, "write_disk_dashboard_summary", counting_write)
+
+    return writes, saved
+
+
+@pytest.mark.parametrize(
+    ("first_path", "second_path", "snapshots"),
+    [
+        ("/api/scan", "/api/scan", 0),
+        ("/api/scan", "/api/disk/coverage", 0),
+        ("/api/scan", "/api/scan?snapshot=true", 1),
+        ("/api/scan?snapshot=true", "/api/scan", 1),
+        ("/api/scan?snapshot=true", "/api/scan?snapshot=true", 1),
+        (
+            "/api/scan?snapshot=true&snapshot_min_interval_ms=86400000",
+            "/api/scan?snapshot=true&snapshot_min_interval_ms=0",
+            2,
+        ),
+        (
+            "/api/scan?snapshot=true&snapshot_min_interval_ms=0",
+            "/api/scan?snapshot=true&snapshot_min_interval_ms=86400000",
+            2,
+        ),
+    ],
+)
+async def test_concurrent_requests_share_unfiltered_discovery(
+    tmp_path, monkeypatch, first_path, second_path, snapshots
+):
     """Two identical full scans used to run at once and slow each other about 5x."""
     from devdoctor.web import routes_scan, scan_coalescer
 
@@ -403,19 +455,11 @@ async def test_concurrent_requests_share_unfiltered_discovery(tmp_path, monkeypa
         return real_scan(*args, **kwargs)
 
     monkeypatch.setattr(routes_scan.discovery, "scan", gated_scan)
-    storage_type = type(app.state.storage)
-    real_write = storage_type.write_disk_dashboard_summary
-    writes: list[object] = []
-
-    def counting_write(self, report):
-        writes.append(report)
-        return real_write(self, report)
-
-    monkeypatch.setattr(storage_type, "write_disk_dashboard_summary", counting_write)
+    writes, saved = _count_scan_writes(app, monkeypatch, snapshots)
 
     with run_server(app, sock):
         async with AsyncClient(base_url=f"http://127.0.0.1:{port}") as c:
-            first = asyncio.create_task(c.get("/api/scan", timeout=15))
+            first = asyncio.create_task(c.get(first_path, timeout=15))
             second = None
             try:
                 assert await asyncio.to_thread(entered.wait, 10)
@@ -434,6 +478,8 @@ async def test_concurrent_requests_share_unfiltered_discovery(tmp_path, monkeypa
         assert one.json()["entries"] == two.json()["entries"]
     assert len(calls) == 1
     assert len(writes) == 1
+    assert len(app.state.storage.list_disk_snapshots()) == snapshots
+    assert len(saved) == min(snapshots, 1)
 
 
 @pytest.mark.parametrize("refresh_while_pending", [False, True])

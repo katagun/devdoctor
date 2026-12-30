@@ -181,6 +181,25 @@ means the outcome could not be read. HTTP 404 means no record was found.
 Neither proves that cleanup did nothing. After a timeout or missing result,
 check history and rescan before considering another operation.
 
+## Overlapping and interrupted cleanups
+
+Use the server that started a job for decisions. A second server can report
+HTTP 409 while another process holds the cleanup lock. CLI execution exits
+with a structured error in JSON mode. Previews remain available.
+
+After a crash, check `devdoctor history --json` or poll the job ID. An
+`interrupted` audit may contain the approved plan and only some results.
+Treat missing results as unknown. A command may have finished before its
+result was recorded. DevDoctor never replays the plan. If an execution
+request discovers an interrupted job, it stops after recording that job.
+Rescan, preview and obtain fresh approval before another execution.
+
+Concurrent HTTP scans can share discovery. A request with `snapshot=true`
+can save one automatic snapshot even when another caller requested none.
+Each caller's minimum interval applies separately. A scan overlapping
+cleanup can still return live findings, but cannot save them. Request
+another snapshot after cleanup if a manual snapshot returns HTTP 409.
+
 ## Capabilities
 
 - `devdoctor scan --json` — **read-only**. Never deletes, moves, or modifies

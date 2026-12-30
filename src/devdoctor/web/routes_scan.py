@@ -16,7 +16,7 @@ from sse_starlette.sse import EventSourceResponse
 from starlette.responses import JSONResponse, Response
 
 from devdoctor import cleanup as cleanup_mod
-from devdoctor import coverage, discovery, duplicates, history, registry
+from devdoctor import coordination, coverage, discovery, duplicates, history, registry
 from devdoctor.contracts import ProviderInfo
 from devdoctor.operations import provider_info, sort_by_age
 from devdoctor.storage.base import StorageBackend
@@ -54,7 +54,17 @@ def _parse_risks(csv: str | None) -> frozenset[Risk] | None:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
-def _scan_providers(request: Request, filters: ScanFilters, generation: int) -> Report:
+Generation = tuple[int, bytes | None]
+
+
+@dataclasses.dataclass
+class _SharedScan:
+    report: Report
+    dashboard_saved: bool = False
+    snapshot_saved: bool = False
+
+
+def _scan_providers(request: Request, filters: ScanFilters, generation: Generation) -> Report:
     """Share discovery between scan and coverage requests on the same side of cleanup."""
     coalescer: ScanCoalescer[Report] = request.app.state.scan_coalescer
 
@@ -97,30 +107,17 @@ def scan(
     )
     storage: StorageBackend = request.app.state.storage
     dashboard_cache: DiskDashboardCache = request.app.state.disk_dashboard_cache
-    coalescer: ScanCoalescer[Report] = request.app.state.scan_coalescer
-
-    # A refresh after cleanup must never join a scan that saw the old files.
-    generation = dashboard_cache.generation()
-
-    def scan_and_store() -> Report:
-        report = _scan_providers(request, filters, generation)
-        # Filtered reports would look like a drop in history (#103).
-        if not filters.is_unfiltered:
-            return report
-        with dashboard_cache.writing(generation) as current:
-            if not current:
-                return report
-            try:
-                storage.write_disk_dashboard_summary(report)
-            except (OSError, sqlite3.Error) as exc:
-                logger.warning("scan: failed to write dashboard summary: %s", exc)
-            if snapshot:
-                _save_auto_snapshot(storage, report, snapshot_min_interval_ms)
-        return report
-
-    # A request for filters whose scan is already running waits for it and returns
-    # its report: the scan, and its storage writes, happen once.
-    report = coalescer.run(("scan", filters, generation), scan_and_store)
+    coalescer: ScanCoalescer[_SharedScan] = request.app.state.scan_coalescer
+    generation = (dashboard_cache.generation(), coordination.generation())
+    # Share discovery, never the first caller's snapshot preference. The flags
+    # belong to this one flight and are updated under the publication lock.
+    shared = coalescer.run(
+        ("scan", filters, generation, id(storage)),
+        lambda: _SharedScan(_scan_providers(request, filters, generation)),
+    )
+    report = shared.report
+    if filters.is_unfiltered:
+        _publish(shared, storage, dashboard_cache, generation, snapshot, snapshot_min_interval_ms)
     if sort == "age":
         # A coalesced report can still be in use by a size-sorted client.
         report = dataclasses.replace(report, entries=sort_by_age(report))
@@ -146,7 +143,7 @@ def disk_coverage(request: Request) -> DiskCoverageInfo | None:
     """Measure home directories outside provider coverage without saving scan state."""
     coalescer: ScanCoalescer[DiskCoverageInfo | None] = request.app.state.scan_coalescer
 
-    generation = request.app.state.disk_dashboard_cache.generation()
+    generation = (request.app.state.disk_dashboard_cache.generation(), coordination.generation())
 
     def measure() -> DiskCoverageInfo | None:
         report = _scan_providers(request, ScanFilters(), generation)
@@ -199,16 +196,38 @@ async def scan_progress(request: Request) -> EventSourceResponse:
     return EventSourceResponse(_stream(), ping=10)
 
 
-def _save_auto_snapshot(
-    storage: StorageBackend, report: Report, min_interval_ms: int | None
+def _publish(
+    shared: _SharedScan,
+    storage: StorageBackend,
+    cache: DiskDashboardCache,
+    generation: Generation,
+    snapshot: bool,
+    interval: int | None,
 ) -> None:
+    local, epoch = generation
     try:
-        if _should_write_auto_snapshot(storage, min_interval_ms):
-            storage.write_disk_snapshot(dataclasses.replace(report, kind=SnapshotKind.AUTO))
-            storage.prune_auto_disk_snapshots(keep=history.AUTO_SNAPSHOT_RETENTION)
+        with cache.writing(local) as current, coordination.publishing(epoch) as valid:
+            if not current or not valid:
+                return
+            if not shared.dashboard_saved:
+                try:
+                    storage.write_disk_dashboard_summary(shared.report)
+                    shared.dashboard_saved = True
+                except (OSError, sqlite3.Error) as exc:
+                    logger.warning("scan: failed to write dashboard summary: %s", exc)
+            if (
+                snapshot
+                and not shared.snapshot_saved
+                and _should_write_auto_snapshot(storage, interval)
+            ):
+                storage.write_disk_snapshot(
+                    dataclasses.replace(shared.report, kind=SnapshotKind.AUTO)
+                )
+                shared.snapshot_saved = True
+                storage.prune_auto_disk_snapshots(keep=history.AUTO_SNAPSHOT_RETENTION)
     except (OSError, sqlite3.Error) as exc:
-        # A full disk or a failed history lookup must not cost the caller its scan.
-        logger.warning("scan: auto-snapshot write failed: %s", exc)
+        # Optional persistence must never cost the caller the live report.
+        logger.warning("scan: could not store scan: %s", exc)
 
 
 def _should_write_auto_snapshot(

@@ -7,7 +7,7 @@ from typing import Literal, cast
 from fastapi import APIRouter, HTTPException, Query, Request
 from starlette.responses import JSONResponse
 
-from devdoctor import discovery, history, registry
+from devdoctor import coordination, discovery, history, recovery, registry
 from devdoctor.operations import timeline
 from devdoctor.storage.base import StorageBackend, StoredSnapshot, StoredSnapshotMeta
 from devdoctor.types import DiffReport, ScanFilters, SnapshotKind
@@ -33,11 +33,20 @@ def list_snapshots(
 
 @router.post("/snapshots", response_model=StoredSnapshot)
 def create_snapshot(body: SnapshotCreate, request: Request) -> dict[str, str]:
+    epoch = coordination.generation()
     providers_list = registry.load_providers(request.app.state.shell)
     report = discovery.scan(providers_list, ScanFilters(), datetime.now(UTC))
     if body.note:
         report.note = body.note
-    target = _storage(request).write_disk_snapshot(report)
+    try:
+        with coordination.publishing(epoch) as current:
+            if not current:
+                raise HTTPException(
+                    status_code=409, detail="Cleanup overlapped this scan. Take a new snapshot."
+                )
+            target = _storage(request).write_disk_snapshot(report)
+    except coordination.Busy as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     return {"name": target.name, "path": target.path}
 
 
@@ -53,7 +62,9 @@ def get_snapshot(name: str, request: Request) -> JSONResponse:
 @router.get("/history", response_model=models.HistoryInfo)
 def history_timeline(request: Request, limit: int = 200) -> JSONResponse:
     """Merged audit timeline: cleanup events + snapshot creations, newest-first."""
-    return JSONResponse(content=timeline(_storage(request), limit))
+    storage = _storage(request)
+    recovery.recover(request.app.state.app_settings.data_dir, storage)
+    return JSONResponse(content=timeline(storage, limit))
 
 
 @router.get("/diff", response_model=DiffReport)
