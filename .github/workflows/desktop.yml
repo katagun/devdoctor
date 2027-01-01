@@ -16,6 +16,7 @@ on:
       - "web/bun.lock"
       - "web/package.json"
       - "scripts/build_backend.py"
+      - "scripts/bench_workstation.py"
       - ".github/workflows/desktop.yml"
   push:
     branches: [main]
@@ -25,6 +26,7 @@ on:
       - "web/bun.lock"
       - "web/package.json"
       - "scripts/build_backend.py"
+      - "scripts/bench_workstation.py"
       - ".github/workflows/desktop.yml"
 
 permissions:
@@ -108,3 +110,7 @@ jobs:
             exit 1
           fi
           echo "Bundled backend present: $backend"
+          node electron/smoke-backend.mjs "$backend"
+
+      - name: Measure macOS workstation fixtures
+        run: uv run --frozen --extra dev --extra web python scripts/bench_workstation.py

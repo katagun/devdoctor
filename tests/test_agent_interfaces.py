@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import socket
 import urllib.request
 import webbrowser
 from contextlib import nullcontext
@@ -322,10 +323,12 @@ def test_serve_describes_the_launching_cli(monkeypatch):
     runner = CliRunner()
     expected = json.loads(runner.invoke(group, ["capabilities", "--json"]).stdout)
     start = Mock()
-    monkeypatch.setattr(uvicorn, "run", start)
-    result = runner.invoke(group, ["serve", "--port", "8731", "--no-browser"])
+    monkeypatch.setattr(uvicorn, "Server", start)
+    result = runner.invoke(group, ["serve", "--port", "0", "--no-browser"])
     assert result.exit_code == 0
-    with TestClient(start.call_args.args[0], base_url="http://127.0.0.1:8731") as api:
+    config = start.call_args.args[0]
+    assert config.port > 0
+    with TestClient(config.app, base_url=f"http://127.0.0.1:{config.port}") as api:
         assert api.get("/api/capabilities").json() == expected
     assert "extra-command" not in client(shell).get("/api/capabilities").json()["commands"]
 
@@ -335,17 +338,29 @@ def test_serve_startup_and_review(monkeypatch):
 
     shell = FakeShell()
     start = Mock()
-    monkeypatch.setattr(uvicorn, "run", start)
+    monkeypatch.setattr(uvicorn, "Server", start)
     monkeypatch.setattr(threading.Thread, "start", threading.Thread.run)
     monkeypatch.setattr(urllib.request, "urlopen", Mock(side_effect=[OSError(), nullcontext()]))
     browser = Mock(return_value=True)
     monkeypatch.setattr(webbrowser, "open", browser)
-    assert invoke(shell, "serve", "--port", "8731")["port"] == 8731
-    browser.assert_called_once_with("http://127.0.0.1:8731")
+
+    def check_socket(*, sockets):
+        [listener] = sockets
+        assert listener.getsockname() == ("127.0.0.1", start.call_args.args[0].port)
+        with socket.socket() as other, pytest.raises(OSError):
+            other.bind(listener.getsockname())
+
+    start.return_value.run.side_effect = check_socket
+    port = invoke(shell, "serve")["port"]
+    browser.assert_called_once_with(f"http://127.0.0.1:{port}")
     cli._open_browser_when_ready("unused", "unused", timeout_s=0)
     assert browser.call_count == 1
-    start.side_effect = OSError("busy")
-    assert CliRunner().invoke(cli.build_cli(shell), ["serve", "--no-browser"]).exit_code == 1
+    with socket.socket() as occupied:
+        occupied.bind(("127.0.0.1", 0))
+        busy = str(occupied.getsockname()[1])
+        failure = invoke(shell, "serve", "--no-browser", "--port", busy, code=1)
+        assert "Could not bind" in str(failure)
+        start.assert_called_once()
     monkeypatch.setattr(cli, "create_review_link", lambda *args: "link")
     args = ["review", "--port", "8731", "--provider", "example", "--open"]
     assert invoke(shell, *args) == {"url": "link"}

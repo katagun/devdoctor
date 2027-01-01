@@ -16,6 +16,9 @@ See [RELEASING.md](RELEASING.md) for the release process.
 
 ### Fixed
 
+- Let the local server bind its own port before announcing it. The desktop
+  app verifies the address, application and version before opening a window.
+  After a backend exit, Restart opens a fresh window without replaying actions.
 - Recheck typed deletion targets against the approved filesystem identity.
   Keep coverage and cleanup comparisons on the relevant filesystem.
 - Bound cleanup command output, prevent competing event subscribers and

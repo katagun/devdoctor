@@ -1,8 +1,6 @@
 import { app, BrowserWindow, Menu, dialog, shell } from "electron";
 import { spawn } from "node:child_process";
 import fs from "node:fs";
-import http from "node:http";
-import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -10,7 +8,7 @@ import {
   FULL_DISK_ACCESS_SETTINGS_URL,
   fullDiskAccessDialogOptions,
 } from "./full-disk-access.mjs";
-import { stopBackend } from "./backend-stop.mjs";
+import { createBackendSession, serveArgs } from "./backend-session.mjs";
 import { backendPath } from "./backend-env.mjs";
 import { createWindowTracker } from "./window-tracker.mjs";
 
@@ -22,16 +20,35 @@ app.setName("DevDoctor");
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, "../..");
 const bundledBackendPath = path.join(process.resourcesPath, "backend", backendExecutableName());
-const START_TIMEOUT_MS = 30_000;
-const HEALTH_INTERVAL_MS = 250;
-const BACKEND_STOP_TIMEOUT_MS = 2_000;
-
-let backend = null;
 const windows = createWindowTracker({
   createWindow: buildMainWindow,
   getAllWindows: () => BrowserWindow.getAllWindows(),
 });
-let backendExitedEarly = false;
+const session = createBackendSession({
+  start: startBackend,
+  version: JSON.parse(fs.readFileSync(path.join(__dirname, "../package.json"), "utf8")).version,
+  windows,
+  onReady: () => void maybeShowFirstRunFullDiskAccess(),
+  async askRestart(error, opened, canRetry) {
+    writeLog("electron", error.message);
+    const result = await dialog.showMessageBox({
+      type: "error",
+      title: opened ? "DevDoctor backend stopped" : "DevDoctor failed to start",
+      message: opened ? "The local backend stopped unexpectedly." : "The local backend could not start.",
+      detail: [
+        error.message,
+        !opened && startupHint(),
+        canRetry
+          ? "Restart opens a fresh window. Check History before retrying any interrupted cleanup."
+          : "The previous backend has not exited. Quit and check its status before reopening.",
+      ].filter(Boolean).join("\n"),
+      buttons: canRetry ? ["Restart", "Quit"] : ["Quit"],
+      cancelId: canRetry ? 1 : 0,
+    });
+    return result.response === 0;
+  },
+  quit: () => app.quit(),
+});
 let isQuitting = false;
 let logStream = null;
 let logPath = null;
@@ -48,14 +65,7 @@ if (!gotLock) {
     try {
       setupLogging();
       installAppMenu();
-      const port = await pickFreePort();
-      if (isQuitting) return;
-      backend = startBackend(port);
-      const url = `http://127.0.0.1:${port}`;
-      await waitForHealth(`${url}/api/health`, START_TIMEOUT_MS);
-      if (isQuitting) return;
-      windows.open(url);
-      await maybeShowFirstRunFullDiskAccess();
+      await session.run();
     } catch (error) {
       if (isQuitting) return;
       await dialog.showMessageBox({
@@ -70,28 +80,24 @@ if (!gotLock) {
 }
 
 app.on("window-all-closed", () => {
-  if (process.platform !== "darwin") app.quit();
+  if (!session.isRecovering() && process.platform !== "darwin") app.quit();
 });
 
 app.on("activate", () => {
   windows.activate();
 });
 
-let stopping = false;
+let stopped = false;
 app.on("before-quit", (event) => {
+  if (stopped) return;
+  event.preventDefault();
+  if (isQuitting) return;
   isQuitting = true;
-  if (backend || stopping) {
-    event.preventDefault();
-    if (stopping) return;
-    stopping = true;
-    void stopBackend(backend, BACKEND_STOP_TIMEOUT_MS).finally(() => {
-      backend = null;
-      stopping = false;
-      app.quit();
-    });
-    return;
-  }
-  closeLogStream();
+  void session.stop().finally(() => {
+    stopped = true;
+    closeLogStream();
+    app.quit();
+  });
 });
 
 function buildMainWindow(url) {
@@ -115,6 +121,7 @@ function buildMainWindow(url) {
   });
 
   win.loadURL(url).catch((error) => {
+    if (isQuitting || win.isDestroyed()) return;
     void showMessageBox({
       type: "error",
       title: "DevDoctor failed to load",
@@ -132,8 +139,8 @@ function showMessageBox(options) {
   return win ? dialog.showMessageBox(win, options) : dialog.showMessageBox(options);
 }
 
-function startBackend(port) {
-  const command = backendCommand(port);
+function startBackend() {
+  const command = backendCommand();
   writeLog("electron", `backendCommand=${command.command} ${command.args.join(" ")}${os.EOL}`);
 
   const child = spawn(command.command, command.args, {
@@ -148,80 +155,7 @@ function startBackend(port) {
   child.stderr?.on("data", (chunk) => {
     writeLog("backend", chunk);
   });
-  child.on("exit", (code, signal) => {
-    backend = null;
-    if (isQuitting) return;
-    backendExitedEarly = true;
-    const detail = `Backend exited with code ${code ?? "null"} and signal ${signal ?? "null"}.`;
-    if (!windows.current()) {
-      writeLog("electron", `${detail}\n`);
-      return;
-    }
-    void showMessageBox({
-      type: "error",
-      title: "DevDoctor backend stopped",
-      message: "The local DevDoctor backend stopped unexpectedly.",
-      detail,
-    });
-  });
-  child.on("error", (error) => {
-    if (!child.pid) backend = null;
-    backendExitedEarly = true;
-    writeLog("electron", `Failed to start backend: ${error.message}\n`);
-  });
-
   return child;
-}
-
-function pickFreePort() {
-  return new Promise((resolve, reject) => {
-    const server = net.createServer();
-    server.unref();
-    server.on("error", reject);
-    server.listen(0, "127.0.0.1", () => {
-      const address = server.address();
-      server.close(() => {
-        if (address && typeof address === "object") resolve(address.port);
-        else reject(new Error("Could not allocate a local backend port."));
-      });
-    });
-  });
-}
-
-async function waitForHealth(url, timeoutMs) {
-  const started = Date.now();
-  let lastError = null;
-  while (Date.now() - started < timeoutMs) {
-    if (backendExitedEarly) {
-      throw new Error(`Backend process exited before becoming ready.${startupHint()}`);
-    }
-    try {
-      if (await healthOk(url)) return;
-    } catch (error) {
-      lastError = error;
-    }
-    await sleep(HEALTH_INTERVAL_MS);
-  }
-  throw new Error(
-    `Timed out waiting for backend health at ${url}.${lastError ? ` Last error: ${lastError.message}` : ""}${startupHint()}`,
-  );
-}
-
-function healthOk(url) {
-  return new Promise((resolve, reject) => {
-    const request = http.get(url, { timeout: 1_000 }, (response) => {
-      response.resume();
-      resolve(response.statusCode === 200);
-    });
-    request.on("timeout", () => {
-      request.destroy(new Error("Health request timed out."));
-    });
-    request.on("error", reject);
-  });
-}
-
-function sleep(ms) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 function setupLogging() {
@@ -342,21 +276,20 @@ function startupHint() {
   return " Make sure `uv` is installed and available on PATH, then run `uv run devdoctor serve --port 0 --no-browser` from the repository to inspect backend startup errors.";
 }
 
-function backendCommand(port) {
-  const commonArgs = ["serve", "--port", String(port), "--no-browser"];
+function backendCommand() {
   if (app.isPackaged) {
     if (!fs.existsSync(bundledBackendPath)) {
       throw new Error(`Bundled backend executable not found at ${bundledBackendPath}.`);
     }
     return {
       command: bundledBackendPath,
-      args: commonArgs,
+      args: serveArgs,
       cwd: path.dirname(bundledBackendPath),
     };
   }
   return {
     command: "uv",
-    args: ["run", "devdoctor", ...commonArgs],
+    args: ["run", "devdoctor", ...serveArgs],
     cwd: repoRoot,
   };
 }

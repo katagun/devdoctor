@@ -36,5 +36,11 @@ export function createWindowTracker({ createWindow, getAllWindows }) {
     win.focus();
   }
 
-  return { open, current, activate, focus };
+  function reset() {
+    lastUrl = null;
+    current()?.destroy();
+    tracked = null;
+  }
+
+  return { open, current, activate, focus, reset };
 }

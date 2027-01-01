@@ -1,0 +1,30 @@
+{"case": "tree", "os": "linux", "arch": "x86_64", "python": "3.12.16", "elapsed_ms": 271.76, "peak_traced_bytes": 75874, "process_peak_rss_bytes": 31477760, "files": 10000}
+{"case": "output", "os": "linux", "arch": "x86_64", "python": "3.12.16", "elapsed_ms": 73.86, "peak_traced_bytes": 876978, "process_peak_rss_bytes": 32505856, "bytes_per_pipe": 33554432, "retained_chars": 262198}
+{"case": "jsonl", "os": "linux", "arch": "x86_64", "python": "3.12.16", "elapsed_ms": 155.49, "peak_traced_bytes": 9555, "process_peak_rss_bytes": 31465472, "records": 20000}
+{"case": "sqlite", "os": "linux", "arch": "x86_64", "python": "3.12.16", "elapsed_ms": 137.19, "peak_traced_bytes": 4944, "process_peak_rss_bytes": 36671488, "records": 20000}
+{"case": "slow", "os": "linux", "arch": "x86_64", "python": "3.12.16", "elapsed_ms": 155.23, "peak_traced_bytes": 1067855, "process_peak_rss_bytes": 32538624, "chunks": 2048, "peak_queue": 62, "received_before_done": 73}
+{"case": "tree", "os": "linux", "arch": "x86_64", "python": "3.12.16", "elapsed_ms": 258.96, "peak_traced_bytes": 76386, "process_peak_rss_bytes": 31387648, "files": 10000}
+{"case": "output", "os": "linux", "arch": "x86_64", "python": "3.12.16", "elapsed_ms": 75.44, "peak_traced_bytes": 876978, "process_peak_rss_bytes": 32493568, "bytes_per_pipe": 33554432, "retained_chars": 262198}
+{"case": "jsonl", "os": "linux", "arch": "x86_64", "python": "3.12.16", "elapsed_ms": 156.08, "peak_traced_bytes": 9555, "process_peak_rss_bytes": 31453184, "records": 20000}
+{"case": "sqlite", "os": "linux", "arch": "x86_64", "python": "3.12.16", "elapsed_ms": 137.47, "peak_traced_bytes": 4944, "process_peak_rss_bytes": 36888576, "records": 20000}
+{"case": "slow", "os": "linux", "arch": "x86_64", "python": "3.12.16", "elapsed_ms": 157.28, "peak_traced_bytes": 1067855, "process_peak_rss_bytes": 32460800, "chunks": 2048, "peak_queue": 62, "received_before_done": 73}
+{"case": "tree", "os": "linux", "arch": "x86_64", "python": "3.12.16", "elapsed_ms": 271.81, "peak_traced_bytes": 76233, "process_peak_rss_bytes": 31567872, "files": 10000}
+{"case": "output", "os": "linux", "arch": "x86_64", "python": "3.12.16", "elapsed_ms": 74.2, "peak_traced_bytes": 876978, "process_peak_rss_bytes": 32641024, "bytes_per_pipe": 33554432, "retained_chars": 262198}
+{"case": "jsonl", "os": "linux", "arch": "x86_64", "python": "3.12.16", "elapsed_ms": 155.04, "peak_traced_bytes": 9555, "process_peak_rss_bytes": 31604736, "records": 20000}
+{"case": "sqlite", "os": "linux", "arch": "x86_64", "python": "3.12.16", "elapsed_ms": 137.43, "peak_traced_bytes": 4944, "process_peak_rss_bytes": 37007360, "records": 20000}
+{"case": "slow", "os": "linux", "arch": "x86_64", "python": "3.12.16", "elapsed_ms": 155.53, "peak_traced_bytes": 1067855, "process_peak_rss_bytes": 32526336, "chunks": 2048, "peak_queue": 62, "received_before_done": 73}
+{"case": "tree", "os": "darwin", "arch": "arm64", "python": "3.12.10", "elapsed_ms": 432.96, "peak_traced_bytes": 96184, "process_peak_rss_bytes": 34242560, "files": 10000}
+{"case": "output", "os": "darwin", "arch": "arm64", "python": "3.12.10", "elapsed_ms": 128.68, "peak_traced_bytes": 880549, "process_peak_rss_bytes": 38436864, "bytes_per_pipe": 33554432, "retained_chars": 262198}
+{"case": "jsonl", "os": "darwin", "arch": "arm64", "python": "3.12.10", "elapsed_ms": 223.08, "peak_traced_bytes": 9838, "process_peak_rss_bytes": 34062336, "records": 20000}
+{"case": "sqlite", "os": "darwin", "arch": "arm64", "python": "3.12.10", "elapsed_ms": 208.15, "peak_traced_bytes": 4944, "process_peak_rss_bytes": 38780928, "records": 20000}
+{"case": "slow", "os": "darwin", "arch": "arm64", "python": "3.12.10", "elapsed_ms": 295.32, "peak_traced_bytes": 1067844, "process_peak_rss_bytes": 35176448, "chunks": 2048, "peak_queue": 62, "received_before_done": 124}
+{"case": "tree", "os": "darwin", "arch": "arm64", "python": "3.12.10", "elapsed_ms": 361.21, "peak_traced_bytes": 97004, "process_peak_rss_bytes": 33882112, "files": 10000}
+{"case": "output", "os": "darwin", "arch": "arm64", "python": "3.12.10", "elapsed_ms": 84.03, "peak_traced_bytes": 880549, "process_peak_rss_bytes": 38158336, "bytes_per_pipe": 33554432, "retained_chars": 262198}
+{"case": "jsonl", "os": "darwin", "arch": "arm64", "python": "3.12.10", "elapsed_ms": 174.79, "peak_traced_bytes": 9838, "process_peak_rss_bytes": 33685504, "records": 20000}
+{"case": "sqlite", "os": "darwin", "arch": "arm64", "python": "3.12.10", "elapsed_ms": 152.92, "peak_traced_bytes": 4944, "process_peak_rss_bytes": 38649856, "records": 20000}
+{"case": "slow", "os": "darwin", "arch": "arm64", "python": "3.12.10", "elapsed_ms": 252.95, "peak_traced_bytes": 1067844, "process_peak_rss_bytes": 34799616, "chunks": 2048, "peak_queue": 62, "received_before_done": 99}
+{"case": "tree", "os": "darwin", "arch": "arm64", "python": "3.12.10", "elapsed_ms": 292.21, "peak_traced_bytes": 96653, "process_peak_rss_bytes": 34078720, "files": 10000}
+{"case": "output", "os": "darwin", "arch": "arm64", "python": "3.12.10", "elapsed_ms": 83.43, "peak_traced_bytes": 880549, "process_peak_rss_bytes": 37847040, "bytes_per_pipe": 33554432, "retained_chars": 262198}
+{"case": "jsonl", "os": "darwin", "arch": "arm64", "python": "3.12.10", "elapsed_ms": 160.16, "peak_traced_bytes": 9838, "process_peak_rss_bytes": 33701888, "records": 20000}
+{"case": "sqlite", "os": "darwin", "arch": "arm64", "python": "3.12.10", "elapsed_ms": 136.54, "peak_traced_bytes": 4944, "process_peak_rss_bytes": 38715392, "records": 20000}
+{"case": "slow", "os": "darwin", "arch": "arm64", "python": "3.12.10", "elapsed_ms": 247.44, "peak_traced_bytes": 1067844, "process_peak_rss_bytes": 34701312, "chunks": 2048, "peak_queue": 62, "received_before_done": 97}

@@ -30,6 +30,9 @@ jobs:
           --cov=devdoctor --cov=.agents/skills/devdoctor/scripts
           --cov-branch --cov-fail-under=100
 
+      - name: Measure Linux workstation fixtures
+        run: uv run --frozen --extra dev --extra web python scripts/bench_workstation.py
+
   web:
     name: Web (typecheck, tests, build)
     runs-on: ubuntu-latest
