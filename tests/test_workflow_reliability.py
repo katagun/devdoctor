@@ -238,3 +238,8 @@ def test_unavailable_memory_probes_leave_report_usable(monkeypatch):
         data = api.get("/api/memory").raise_for_status().json()
         assert data["unavailable_probes"] == ["sysctl", "vm_stat", "ps"]
         assert data["system"]["pressure"] == "unknown"
+        plan = api.post("/api/memory/plan", json={"workload_id": "llm-7b"})
+        assert plan.status_code == 503
+        assert "memory availability" in plan.json()["detail"]
+    result = invoke(shell, "memory", "plan", "--workload-id", "llm-7b", code=1)
+    assert "memory availability" in result["error"]["message"]

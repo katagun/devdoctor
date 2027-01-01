@@ -126,8 +126,9 @@ export default function Memory() {
 
   const system = data?.system;
   const pressure = pressureTone(system?.pressure ?? "unknown");
-  const usedPct = system ? pct(system.used_bytes, system.total_bytes) : 0;
-  const availablePct = system ? pct(system.available_bytes, system.total_bytes) : 0;
+  const hasReading = system && system.pressure !== "unknown";
+  const usedPct = hasReading ? pct(system.used_bytes, system.total_bytes) : 0;
+  const availablePct = hasReading ? pct(system.available_bytes, system.total_bytes) : 0;
   const providerScope = useMemo(() => {
     const rows = memoryProviders.data ?? [];
     if (!selectedProviderIds || rows.length === 0) return null;
@@ -197,7 +198,7 @@ export default function Memory() {
       <DomainToolTabs domain="memory" />
       {data?.unavailable_probes?.length ? (
         <p role="status" className="px-4 py-2 text-risk-reclaim">
-          Partial memory report. Unavailable tools include {data.unavailable_probes.join(", ")}.
+          Partial memory report. Unavailable sources include {data.unavailable_probes.join(", ")}.
         </p>
       ) : null}
 
@@ -211,10 +212,10 @@ export default function Memory() {
               />
               {pressure.label}
             </span>
-            <Metric label="used" value={system ? humanBytes(system.used_bytes) : "..."} />
+            <Metric label="used" value={hasReading ? humanBytes(system.used_bytes) : "—"} />
             <Metric
               label="available"
-              value={system ? humanBytes(system.available_bytes) : "..."}
+              value={hasReading ? humanBytes(system.available_bytes) : "—"}
             />
             <Metric
               label="swap"
@@ -232,7 +233,7 @@ export default function Memory() {
                   : humanBytes(system.compressed_bytes)
               }
             />
-            {system && (
+            {hasReading && (
               <span className="text-text-muted ml-auto">
                 {availablePct}% available / {humanBytes(system.total_bytes)}
               </span>

@@ -7,6 +7,15 @@ The backlog lives in [GitHub Issues](https://github.com/katagun/devdoctor/issues
 
 ## Recently shipped
 
+- **Workstation reliability** — exact cleanup previews track the finding
+  selected during diagnosis. Cleanup rechecks deletion targets, keeps output
+  bounded and measures free space on the target filesystem. Partial memory
+  reports identify missing data. Desktop sessions can restart after an
+  unexpected backend exit without replaying actions.
+  ([#268](https://github.com/katagun/devdoctor/pull/268),
+  [#270](https://github.com/katagun/devdoctor/pull/270),
+  [evaluation results](tests/agent_pilot/WORKSTATION.md))
+
 - **Cleanup recovery** — disk cleanup runs one job at a time across local
   processes. History shows interrupted jobs and their known results. Scans
   that overlap cleanup no longer save stale snapshots.

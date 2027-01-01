@@ -27,7 +27,7 @@
 <p>If Claude Code reports <code>Unknown command: /devdoctor</code>, check that the whole skill directory is installed and start a normal session. In the client pilot, Claude Code 2.1.133 did not load this user skill with <code>--bare</code>.</p>
 <h2>Direct diagnosis and optional MCP prototype</h2>
 <p>Run <code>devdoctor diagnose --json</code> for the compact report in v0.10.0 or later. To try the experimental stdio server, install the optional MCP extra alongside the web UI.</p>
-<pre><code>uv tool install 'devdoctor[web,mcp] @ https://github.com/katagun/devdoctor/releases/download/v0.10.0/devdoctor-0.10.0-py3-none-any.whl'
+<pre><code>uv tool install 'devdoctor[web,mcp] @ https://github.com/katagun/devdoctor/releases/download/v0.11.0/devdoctor-0.11.0-py3-none-any.whl'
 command -v devdoctor-mcp</code></pre>
 <p>Register the absolute path printed by <code>command -v</code> in your client with the affected workspace as its working directory.</p>
 <p>The five read-only tools diagnose disk usage, list findings, describe shipped providers, compare an existing task baseline and report server capabilities. See the <a href="https://github.com/katagun/devdoctor/blob/main/docs/agents.md#direct-diagnosis-and-optional-mcp-prototype">setup and tool arguments</a>. Cleanup and baseline creation remain outside MCP.</p>

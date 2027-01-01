@@ -96,17 +96,20 @@ second wait. A Node child configured to ignore SIGTERM exited via SIGKILL
 in a local smoke test with a shortened grace period. Unit tests cover clean
 exit, missing children, escalation and a missing exit event.
 
-## Follow-up work
+## Follow-up results on 2027-01-01
 
-- [#266](https://github.com/katagun/devdoctor/issues/266) covers desktop
-  startup and recovery. The launcher still releases a port before binding
-  the backend, accepts HTTP 200 for readiness and can leave a stale window
-  after an unexpected exit. Test restart with the packaged app and prevent
-  any replay of interrupted commands.
-- [#267](https://github.com/katagun/devdoctor/issues/267) covers repeatable
-  performance measurements and hosted agent evaluation across more workloads.
-  Include real mounts, large trees, long histories, slow clients and partial
-  results. The synthetic tests here do not establish model accuracy.
+- [#266](https://github.com/katagun/devdoctor/issues/266) shipped a single
+  bound server socket, a versioned health check and a user-controlled restart.
+  The packaged app recovered from an idle backend exit in a disposable home.
+- [#267](https://github.com/katagun/devdoctor/issues/267) added
+  [two-platform benchmarks and scenario results](../../tests/agent_pilot/WORKSTATION.md).
+  The client tests used scripted calls. The model trials used two local models
+  and synthetic sizes, so hosted inference and real multi-disk loads remain
+  unmeasured.
+- Release review found that missing Linux memory availability could look like
+  critical pressure. Malformed macOS statistics could also interrupt a report.
+  Regression tests now cover both and verify that planning stops when a
+  current reading is unavailable.
 
 ## Regression checks
 

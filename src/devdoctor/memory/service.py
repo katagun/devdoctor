@@ -172,6 +172,10 @@ def memory_plan(body: MemoryPlanRequest, context: MemoryContext) -> MemoryPlanIn
     workload = _resolve_workload(body)
     provider_ids = _validate_memory_provider_ids(body.providers)
     report = scan_memory(context.shell, provider_ids=provider_ids)
+    if report.system.pressure == "unknown":
+        raise MemoryRequestError(
+            status_code=503, detail="Cannot plan without a current memory availability reading."
+        )
     suggestions = advise(report)
     plan = plan_workload(
         report,

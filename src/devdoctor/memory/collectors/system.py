@@ -4,13 +4,13 @@ import re
 import sys
 from pathlib import Path
 
-from devdoctor.memory.collectors import probe
+from devdoctor.memory.collectors import mark_unavailable, probe
 from devdoctor.memory.types import MemoryPressure, SystemMemory
 from devdoctor.ports import Shell
 
-_VM_STAT_RE = re.compile(r"^(.+?):\s+([\d.]+)\.?$")
+_VM_STAT_RE = re.compile(r"^(.+?):\s+(\d{1,20})\.?$")
 _PAGE_SIZE_RE = re.compile(r"page size of (\d+) bytes")
-_SWAP_USED_RE = re.compile(r"used\s*=\s*([\d.]+)([KMGTP]?)", re.IGNORECASE)
+_SWAP_USED_RE = re.compile(r"used\s*=\s*(\d{1,20}(?:\.\d+)?)([KMGTP]?)(?=\s|$)", re.IGNORECASE)
 _UNIT_MULT = {
     "": 1,
     "K": 1024,
@@ -32,7 +32,7 @@ def collect_system_memory(
     if current == "darwin":
         return _collect_darwin(shell, unavailable)
     if current.startswith("linux"):
-        return _collect_linux()
+        return _collect_linux(unavailable)
     return SystemMemory(
         total_bytes=0,
         available_bytes=0,
@@ -45,10 +45,16 @@ def collect_system_memory(
 
 def _collect_darwin(shell: Shell, unavailable: list[str] | None) -> SystemMemory:
     total = _collect_hw_memsize(shell, unavailable)
+    if total <= 0:
+        mark_unavailable(unavailable, "sysctl")
     vm_result = probe(shell, ["vm_stat"], unavailable)
     vm = parse_vm_stat(vm_result.stdout) if vm_result.returncode == 0 else {}
+    if "free" not in vm:
+        mark_unavailable(unavailable, "vm_stat")
     swap_result = probe(shell, ["sysctl", "vm.swapusage"], unavailable)
     swap_used = parse_swapusage(swap_result.stdout) if swap_result.returncode == 0 else None
+    if swap_used is None:
+        mark_unavailable(unavailable, "sysctl")
     return system_memory_from_vm_stat(total, vm, swap_used)
 
 
@@ -58,16 +64,23 @@ def _collect_hw_memsize(shell: Shell, unavailable: list[str] | None = None) -> i
         return 0
     raw = result.stdout.strip()
     try:
-        return int(raw)
+        return max(0, int(raw))
     except ValueError:
         return 0
 
 
-def _collect_linux() -> SystemMemory:
+def _collect_linux(unavailable: list[str] | None) -> SystemMemory:
     meminfo = parse_proc_meminfo(_read_proc_meminfo())
     total = meminfo.get("MemTotal", 0)
     available = meminfo.get("MemAvailable", meminfo.get("MemFree", 0))
-    swap_used = max(meminfo.get("SwapTotal", 0) - meminfo.get("SwapFree", 0), 0)
+    known = total > 0 and ("MemAvailable" in meminfo or "MemFree" in meminfo)
+    swap_used = (
+        max(meminfo["SwapTotal"] - meminfo["SwapFree"], 0)
+        if "SwapTotal" in meminfo and "SwapFree" in meminfo
+        else None
+    )
+    if not known or swap_used is None:
+        mark_unavailable(unavailable, "/proc/meminfo")
     compressed = meminfo.get("Zswap", 0) or None
     return SystemMemory(
         total_bytes=total,
@@ -75,7 +88,7 @@ def _collect_linux() -> SystemMemory:
         used_bytes=max(total - available, 0),
         swap_used_bytes=swap_used,
         compressed_bytes=compressed,
-        pressure=classify_pressure(total, available, swap_used),
+        pressure=classify_pressure(total, available, swap_used) if known else "unknown",
     )
 
 
@@ -98,7 +111,7 @@ def parse_vm_stat(output: str) -> dict[str, int]:
         if not match:
             continue
         key = _normalize_vm_key(match.group(1))
-        pages = int(float(match.group(2)))
+        pages = int(match.group(2))
         out[key] = pages * page_size
     return out
 
@@ -154,7 +167,9 @@ def system_memory_from_vm_stat(
         used_bytes=used,
         swap_used_bytes=swap_used_bytes,
         compressed_bytes=compressed,
-        pressure=classify_pressure(total_bytes, available, swap_used_bytes) if vm else "unknown",
+        pressure=classify_pressure(total_bytes, available, swap_used_bytes)
+        if "free" in vm
+        else "unknown",
     )
 
 

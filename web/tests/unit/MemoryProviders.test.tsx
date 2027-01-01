@@ -155,3 +155,28 @@ it("names the process and warns about termination before sending an action", asy
     expect(JSON.parse(requests()[0][1].body)).toEqual({ ...action, confirmed: true });
   });
 });
+
+it("does not show a full memory bar when availability is unknown", async () => {
+  const original = mockApiFetch.getMockImplementation()!;
+  await mockApiFetch.withImplementation(async (path: string) => {
+    const data = await original(path);
+    if (!data?.system) return data;
+    return {
+      ...data,
+      unavailable_probes: ["/proc/meminfo"],
+      system: { ...data.system, pressure: "unknown", available_bytes: 0, used_bytes: 1000 },
+    };
+  }, async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={["/memory"]}>
+          <Routes><Route path="/memory" element={<Memory />} /></Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByText(/Partial memory report.*meminfo/)).toBeVisible();
+    expect(screen.queryByText(/% available/)).not.toBeInTheDocument();
+    expect(screen.getAllByText("—")).toHaveLength(2);
+  });
+});

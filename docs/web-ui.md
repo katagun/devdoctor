@@ -7,7 +7,7 @@ machine: the server binds loopback and serves the SPA plus a JSON API.
 
 ```bash
 # Install the GitHub release wheel with the web extra
-uv tool install 'devdoctor[web] @ https://github.com/katagun/devdoctor/releases/download/v0.10.0/devdoctor-0.10.0-py3-none-any.whl'
+uv tool install 'devdoctor[web] @ https://github.com/katagun/devdoctor/releases/download/v0.11.0/devdoctor-0.11.0-py3-none-any.whl'
 
 # Launch (opens a browser tab at a random free port)
 devdoctor serve
@@ -38,6 +38,8 @@ devdoctor serve --port 8731 --no-browser
   the process name and PID. Confirming sends SIGTERM and may lose unsaved work.
   The workload planner counts each target once and keeps memory in reserve
   for the operating system. Inspecting a browser contributes no estimated savings.
+  Partial reports list unavailable sources. If the system cannot measure
+  available memory, the planner pauses and the API returns HTTP 503.
 - **Cleanup wizard** — the plan, per-entry prompts, and live output,
   step by step: the GUI form of `clean --execute`.
 - **History** — past cleanup runs, shared with the CLI's `history` log.
