@@ -39,7 +39,10 @@ export default function Dashboard() {
   );
   const memory = useMemory(selectedMemoryProviderIds);
 
-  const diskRows = disk.data?.rows ?? diskSummary.data?.entries ?? [];
+  const diskRows = useMemo(
+    () => disk.data?.rows ?? diskSummary.data?.entries ?? [],
+    [disk.data?.rows, diskSummary.data?.entries],
+  );
   const diskTotalBytes =
     disk.data?.totalBytes ??
     diskSummary.data?.total_reclaimable_bytes ??
@@ -172,7 +175,11 @@ export default function Dashboard() {
               ],
               [
                 "available",
-                memorySystem ? humanBytes(memorySystem.available_bytes) : "…",
+                !memorySystem
+                  ? "…"
+                  : memorySystem.pressure === "unknown"
+                  ? "—"
+                  : humanBytes(memorySystem.available_bytes),
               ],
               [
                 "swap",

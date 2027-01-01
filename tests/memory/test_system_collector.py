@@ -76,3 +76,54 @@ SwapFree:         512000 kB
     assert parsed["MemTotal"] == 16_384_000 * 1024
     assert parsed["MemAvailable"] == 4_096_000 * 1024
     assert parsed["SwapTotal"] == 1_024_000 * 1024
+
+
+def test_linux_missing_measurements_are_distinct_from_zero_free(monkeypatch):
+    from tests.conftest import FakeShell
+
+    from devdoctor.memory.collectors import system
+
+    def collect(text):
+        monkeypatch.setattr(system, "_read_proc_meminfo", lambda: text)
+        missing = []
+        report = system.collect_system_memory(FakeShell(), "linux", unavailable=missing)
+        return report, missing
+
+    for text in ("", "MemTotal: 8192 kB", "MemFree: 42 kB"):
+        report, missing = collect(text)
+        assert report.pressure == "unknown" and missing == ["/proc/meminfo"]
+        assert report.swap_used_bytes is None
+    report, missing = collect(
+        "MemTotal: 8192 kB\nMemAvailable: 0 kB\nSwapTotal: 0 kB\nSwapFree: 0 kB"
+    )
+    assert report.pressure == "critical" and not missing
+    assert report.swap_used_bytes == 0
+    report, missing = collect("MemTotal: 8192 kB\nMemFree: 4096 kB")
+    assert report.pressure == "ok" and missing == ["/proc/meminfo"]
+    assert report.swap_used_bytes is None
+
+
+def test_macos_successful_commands_with_invalid_statistics_are_partial():
+    from tests.conftest import FakeShell
+
+    from devdoctor.memory.collectors import system
+    from devdoctor.types import ShellResult
+
+    responses = {
+        ("sysctl", "-n", "hw.memsize"): ShellResult(0, "8192", ""),
+        ("vm_stat",): ShellResult(0, "Pages free: ...\nPages active: 1.", ""),
+        ("sysctl", "vm.swapusage"): ShellResult(0, "used = ..M", ""),
+    }
+    missing = []
+    report = system.collect_system_memory(
+        FakeShell(responses=responses), "darwin", unavailable=missing
+    )
+    assert report.pressure == "unknown" and report.swap_used_bytes is None
+    assert missing == ["vm_stat", "sysctl"]
+    responses[("sysctl", "-n", "hw.memsize")] = ShellResult(0, "broken", "")
+    responses[("vm_stat",)] = ShellResult(0, "Pages free: 0.", "")
+    missing.clear()
+    report = system.collect_system_memory(
+        FakeShell(responses=responses), "darwin", unavailable=missing
+    )
+    assert report.pressure == "unknown" and missing == ["sysctl"]

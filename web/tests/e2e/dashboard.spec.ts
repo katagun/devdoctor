@@ -76,3 +76,17 @@ test("within the cadence, the disk page reuses the dashboard's finished scan (#1
   await expect(page.getByText(CACHE_LABEL).first()).toBeVisible();
   expect(scans).toHaveLength(1);
 });
+
+test("unavailable memory is distinct from zero available bytes", async ({ page }) => {
+  await page.route((url) => url.pathname === "/api/memory", async (route) => {
+    const response = await route.fetch();
+    const report = await response.json();
+    report.system.pressure = "unknown";
+    report.system.available_bytes = 0;
+    report.unavailable_probes = ["vm_stat"];
+    await route.fulfill({ response, json: report });
+  });
+  await page.goto("/dashboard");
+  await expect(page.getByText("pressure", { exact: true }).locator("..")).toContainText("unknown");
+  await expect(page.getByText("available", { exact: true }).locator("..")).toContainText("—");
+});

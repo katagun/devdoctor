@@ -45,7 +45,7 @@ To try the experimental local stdio server, install the optional `mcp`
 extra. This example includes the web UI as well.
 
 ```sh
-uv tool install 'devdoctor[web,mcp] @ https://github.com/katagun/devdoctor/releases/download/v0.10.0/devdoctor-0.10.0-py3-none-any.whl'
+uv tool install 'devdoctor[web,mcp] @ https://github.com/katagun/devdoctor/releases/download/v0.11.0/devdoctor-0.11.0-py3-none-any.whl'
 command -v devdoctor-mcp
 ```
 

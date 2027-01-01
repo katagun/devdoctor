@@ -18,6 +18,7 @@ from devdoctor.contracts import (
     MemoryWorkloadInfo,
 )
 from devdoctor.memory import service
+from devdoctor.web.models import DetailError
 
 router = APIRouter(prefix="/api")
 
@@ -86,7 +87,7 @@ def memory_workloads() -> list[MemoryWorkloadInfo]:
     return service.memory_workloads()
 
 
-@router.post("/memory/plan", response_model=MemoryPlanInfo)
+@router.post("/memory/plan", response_model=MemoryPlanInfo, responses={503: {"model": DetailError}})
 def memory_plan(body: MemoryPlanRequest, request: Request) -> MemoryPlanInfo:
     return service.memory_plan(body, _context(request))
 

@@ -9,10 +9,15 @@ See [RELEASING.md](RELEASING.md) for the release process.
 
 ## [Unreleased]
 
+## [0.11.0] - 2027-01-01
+
 ### Added
 
 - Pass a finding's `review_id` from diagnosis to `review --review-id` alongside
   its provider to open an exact local preview. Changed findings need a new diagnosis.
+  Both the CLI and the local server must be on v0.11.0 or later for this option.
+- Add repeatable [workstation benchmarks and agent evaluations](tests/agent_pilot/WORKSTATION.md)
+  for Linux and macOS, including multi-volume and partial disk reports.
 
 ### Fixed
 
@@ -23,8 +28,10 @@ See [RELEASING.md](RELEASING.md) for the release process.
   Keep coverage and cleanup comparisons on the relevant filesystem.
 - Bound cleanup command output, prevent competing event subscribers and
   find historical cleanup jobs without loading all records into memory.
-- Show partial memory reports when system tools fail and wait for desktop
-  backend exit during shutdown.
+- Show partial memory reports when system tools fail or data is missing.
+  If memory availability is unknown, the planner declines to recommend
+  actions and the API returns HTTP 503.
+- Wait for the desktop backend to exit during shutdown.
 
 ## [0.10.0] - 2026-12-30
 
@@ -728,7 +735,8 @@ offering cleanup.
 - **Supply-chain hardening** — third-party GitHub Actions are pinned to commit
   SHAs, and CodeQL plus Dependabot keep code and dependencies under watch.
 
-[Unreleased]: https://github.com/katagun/devdoctor/compare/v0.10.0...HEAD
+[Unreleased]: https://github.com/katagun/devdoctor/compare/v0.11.0...HEAD
+[0.11.0]: https://github.com/katagun/devdoctor/releases/tag/v0.11.0
 [0.10.0]: https://github.com/katagun/devdoctor/releases/tag/v0.10.0
 [0.9.0]: https://github.com/katagun/devdoctor/releases/tag/v0.9.0
 [0.8.0]: https://github.com/katagun/devdoctor/releases/tag/v0.8.0
