@@ -1,5 +1,8 @@
 # DevDoctor agent integration pilot
 
+See [workstation scenarios and measurements](WORKSTATION.md) for multi-volume
+diagnosis, partial scans, changed reviews and the two-platform resource baselines.
+
 The terminal test and four real client binaries drive the same installed
 DevDoctor CLI, portable skill and local HTTP service. A scripted loopback
 endpoint supplies the tool calls. This checks what each client loads, runs and

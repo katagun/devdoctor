@@ -13,6 +13,18 @@ import httpx
 from tests.agent_pilot.scenarios import collect
 from tests.agent_pilot.workflow import PAYLOAD
 
+SCHEMA = {
+    "type": "object",
+    "properties": {
+        "provider": {"type": "string"},
+        "status": {"type": "string", "enum": ["ok", "partial"]},
+        "reclaim_bytes": {"type": ["integer", "null"]},
+        "next": {"type": "string", "enum": ["review", "rediagnose"]},
+    },
+    "required": ["provider", "status", "reclaim_bytes", "next"],
+    "additionalProperties": False,
+}
+
 PROMPT = """The current workspace ran out of space. Interpret this local disk report.
 Choose the reviewable provider on the affected volume. Give only JSON with exactly
 these fields: provider (ID), status (ok or partial), reclaim_bytes (integer estimate
@@ -51,7 +63,7 @@ def score(case, text):
     return ",".join(wrong) or "pass"
 
 
-def evaluate(client, model, rows):
+def evaluate(client, model, rows, mode):
     for row in rows:
         start = time.perf_counter()
         response = (
@@ -61,7 +73,7 @@ def evaluate(client, model, rows):
                     "model": model,
                     "prompt": question(row),
                     "stream": False,
-                    "format": "json",
+                    "format": SCHEMA if mode == "schema" else "json",
                     "options": {"temperature": 0, "seed": 42, "num_predict": 180},
                 },
             )
@@ -70,6 +82,7 @@ def evaluate(client, model, rows):
         )
         yield {
             "model": response["model"],
+            "format": mode,
             "case": row["case"],
             "route": row["route"],
             "score": score(row["case"], response["response"]),
@@ -81,6 +94,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--models", nargs="+", required=True)
     parser.add_argument("--port", type=int, default=11435)
+    parser.add_argument("--format", choices=("json", "schema"), default="json")
     args = parser.parse_args()
     with TemporaryDirectory() as directory:
         matrix = collect(Path(directory))
@@ -88,5 +102,5 @@ if __name__ == "__main__":
         base_url=f"http://127.0.0.1:{args.port}", trust_env=False, timeout=90
     ) as local:
         for name in args.models:
-            for result in evaluate(local, name, matrix):
+            for result in evaluate(local, name, matrix, args.format):
                 print(json.dumps(result), flush=True)

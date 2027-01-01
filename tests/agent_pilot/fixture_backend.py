@@ -53,14 +53,9 @@ async def mcp_report():
     from mcp.client.stdio import stdio_client
 
     params = StdioServerParameters(
-        command="/usr/bin/env",
-        args=[
-            "-i",
-            *(f"{k}={v}" for k, v in os.environ.items()),
-            sys.executable,
-            __file__,
-            "stdio",
-        ],
+        command=sys.executable,
+        args=[__file__, "stdio"],
+        env={key: os.environ[key] for key in ("HOME", "PATH", "TMPDIR", "DEVDOCTOR_PROJECT_ROOTS")},
     )
     async with stdio_client(params) as (reader, writer), ClientSession(reader, writer) as session:
         await session.initialize()
