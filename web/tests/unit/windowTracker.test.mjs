@@ -109,3 +109,14 @@ describe("window tracker", () => {
     expect(() => tracker.focus()).not.toThrow();
   });
 });
+
+it("invalidates the window and the remembered backend URL together", () => {
+  const { tracker, createWindow } = setup();
+  const win = tracker.open("http://127.0.0.1:1234");
+  win.destroy = () => win.close();
+  tracker.reset();
+  tracker.activate();
+  expect(win.destroyed).toBe(true);
+  expect(tracker.current()).toBeNull();
+  expect(createWindow).toHaveBeenCalledOnce();
+});

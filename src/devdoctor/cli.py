@@ -93,21 +93,6 @@ def _open_browser_when_ready(
     threading.Thread(target=_poll_then_open, name="devdoctor-open-browser", daemon=True).start()
 
 
-def _pick_free_port() -> int:
-    """Ask the kernel for an unused TCP port on 127.0.0.1.
-
-    We pick the port up-front (rather than letting uvicorn bind port=0) so
-    we can build `allowed_hosts` with the concrete port BEFORE uvicorn
-    starts — the host-header middleware needs the exact host:port to
-    accept requests.
-    """
-    import socket  # noqa: PLC0415 - stdlib; lazy to keep CLI import lightweight
-
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-        s.bind(("127.0.0.1", 0))
-        return int(s.getsockname()[1])
-
-
 def _parse_size(s: str) -> int:
     m = _SIZE_RE.match(s)
     if not m:
@@ -774,7 +759,7 @@ def build_cli(shell: Shell | None = None) -> click.Group:  # noqa: PLR0915
     @click.option(
         "--port",
         default=0,
-        type=int,
+        type=click.IntRange(0, 65535),
         help="Port to bind (0 = random free port).",
     )
     @click.option(
@@ -799,35 +784,33 @@ def build_cli(shell: Shell | None = None) -> click.Group:  # noqa: PLR0915
                 "  uv tool install '.[web]' --force"
             ) from exc
 
-        bind_port = port or _pick_free_port()
-        allowed_hosts = {f"127.0.0.1:{bind_port}", f"localhost:{bind_port}"}
-        app = create_app(
-            ctx.obj["shell"], allowed_hosts=allowed_hosts, cli_capabilities=capabilities(cli)
-        )
+        import socket  # noqa: PLC0415
 
-        url = f"http://127.0.0.1:{bind_port}"
-        if json_out:
-            emit({"url": url, "port": bind_port})
-        else:
-            click.echo(f"DevDoctor web UI -> {url}\nCtrl-C to stop.")
-
-        if not no_browser:
-            # Open the browser only once the server actually answers — opening
-            # before the bind races uvicorn's startup and paints a "can't
-            # connect" page. A daemon thread polls /api/health briefly, then
-            # opens (or gives up silently). Swallow every error: headless CI,
-            # missing DISPLAY, broken BROWSER env var, Safari AppleScript
-            # hiccups — none of these should stop the server from starting.
-            _open_browser_when_ready(f"{url}/api/health", url)
-
-        try:
-            uvicorn.run(app, host="127.0.0.1", port=bind_port, log_level="info")
-        except OSError as exc:
-            click.echo(
-                f"Could not bind port {bind_port}: {exc}.\nTry --port 0 for a free one.",
-                err=True,
+        # Keep ownership continuously from port selection through server shutdown.
+        # The actual port must be known before constructing the host allowlist.
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
+            try:
+                listener.bind(("127.0.0.1", port))
+            except OSError as exc:
+                raise click.ClickException(
+                    f"Could not bind port {port}: {exc}. Try --port 0 for a free one."
+                ) from exc
+            bind_port = listener.getsockname()[1]
+            allowed_hosts = {f"127.0.0.1:{bind_port}", f"localhost:{bind_port}"}
+            app = create_app(
+                ctx.obj["shell"], allowed_hosts=allowed_hosts, cli_capabilities=capabilities(cli)
             )
-            ctx.exit(1)
+            server = uvicorn.Server(
+                uvicorn.Config(app, host="127.0.0.1", port=bind_port, access_log=not json_out)
+            )
+            url = f"http://127.0.0.1:{bind_port}"
+            if json_out:
+                emit({"url": url, "port": bind_port})
+            else:
+                click.echo(f"DevDoctor web UI -> {url}\nCtrl-C to stop.")
+            if not no_browser:
+                _open_browser_when_ready(f"{url}/api/health", url)
+            server.run(sockets=[listener])
 
     for command in COMMANDS:
         cli.add_command(command)
